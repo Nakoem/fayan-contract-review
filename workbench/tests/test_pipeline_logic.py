@@ -520,6 +520,10 @@ def test_attachments():
             assert(WB.Attachments.checkFile({ name: '空.pdf', size: 0 }, 0).indexOf('空') >= 0);
             assert(WB.Attachments.checkFile({ name: '大.pdf', size: WB.Attachments.MAX_FILE + 1 }, 0).indexOf('25.0 MB') >= 0);
             assert(WB.Attachments.checkFile({ name: 'b.pdf', size: 1024 }, WB.Attachments.MAX_TOTAL).indexOf('合计') >= 0);
+            assert.strictEqual(WB.Attachments.CATEGORIES.length, 7);
+            assert.strictEqual(WB.Attachments.cleanCategory('payment'), 'payment');
+            assert.strictEqual(WB.Attachments.cleanCategory('unknown'), 'other');
+            assert.strictEqual(WB.Attachments.categoryLabel('supplement'), '补充协议');
             """,
             "console.log('OK');",
         ]
@@ -986,6 +990,342 @@ def test_ocr():
     assert "OK" in out.stdout
 
 
+def test_quality_summary():
+    """审查质量卡：复核状态、耗时、规则与校验提示。"""
+    node = _node()
+    script = "\n".join(
+        [
+            "const assert = require('node:assert');",
+            _require("quality.js"),
+            "const WB = globalThis.WB;",
+            """
+            assert.strictEqual(WB.Quality.duration(950), '950ms');
+            assert.strictEqual(WB.Quality.duration(1000), '1.0s');
+            assert.strictEqual(WB.Quality.duration(12345), '12.3s');
+            assert.strictEqual(WB.Quality.duration(undefined), '—');
+
+            const empty = WB.Quality.summary({});
+            assert.strictEqual(empty.status, '复核通过');
+            assert.strictEqual(empty.tone, 'low');
+            assert.strictEqual(empty.hasTrace, false);
+            assert.strictEqual(empty.steps.length, 5);
+            assert.strictEqual(empty.facts.rules, 0);
+            assert.strictEqual(empty.facts.time, '—');
+
+            const good = WB.Quality.summary({
+              timings: { extract: 120, retrieve: 80, eval: 4500, review: 600, report: 30, total: 5330 },
+              clauses: [{ index: 1 }, { index: 2 }],
+              findings: [{ rule_name: 'A' }, { rule_name: 'B' }],
+              matchedRules: [
+                { id: 'r1', name: '规则一', level: '高', basis: '民法典第1条' },
+                { id: 'r2', name: '规则二', level: '中' }
+              ],
+              regSnippets: [{ text: 'x' }],
+              review: { passed: true, issues: [] },
+              localIssues: [],
+              reportHtml: '<div></div>'
+            });
+            assert.strictEqual(good.status, '复核通过');
+            assert.strictEqual(good.facts.rules, 2);
+            assert.strictEqual(good.facts.regs, 1);
+            assert.strictEqual(good.facts.time, '5.3s');
+            assert.strictEqual(good.steps[0].detail, '2 条');
+            assert.strictEqual(good.steps[1].detail, '2 条规则 · 1 段法规');
+            assert.strictEqual(good.steps[2].detail, '2 条风险');
+            assert.strictEqual(good.hasTrace, true);
+            assert.strictEqual(good.rules[0].name, '规则一');
+
+            const local = WB.Quality.summary({
+              review: { passed: true, issues: [] },
+              localIssues: [{ severity: 'error', type: 'basis', description: '缺法条', suggestion: '补法条' }]
+            });
+            assert.strictEqual(local.tone, 'mid');
+            assert.strictEqual(local.status, '本地校验 1 项提示');
+            assert.strictEqual(local.issues[0].type, '法条');
+            assert.strictEqual(local.issues[0].suggestion, '补法条');
+
+            const re = WB.Quality.summary({
+              reEvaluated: true,
+              review: { passed: false, issues: [{ severity: 'error', type: 'coverage', description: '漏条' }] },
+              timings: { total: 1000 }
+            });
+            assert.strictEqual(re.status, '已重评 1 轮');
+            assert.strictEqual(re.tone, 'mid');
+            assert.strictEqual(re.issues[0].source, '模型复核');
+
+            const skipped = WB.Quality.summary({
+              review: { passed: true, issues: [], skipped: 'time_budget' },
+              timings: {}
+            });
+            assert.strictEqual(skipped.status, '本地校验通过');
+            assert(skipped.note.indexOf('跳过') >= 0);
+
+            const failed = WB.Quality.summary({ review: { passed: false, issues: [] } });
+            assert.strictEqual(failed.status, '复核未通过');
+            assert.strictEqual(failed.tone, 'high');
+            console.log('OK');
+            """,
+        ]
+    )
+    out = subprocess.run(
+        [node, "-e", script],
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        cwd=str(ROOT),
+    )
+    assert out.returncode == 0, out.stderr
+    assert "OK" in out.stdout
+
+
+def test_review_status_logic():
+    """人工复核：finding 身份证、状态归一化与进度统计。"""
+    node = _node()
+    script = "\n".join(
+        [
+            "const assert = require('node:assert');",
+            _require("storage.js"),
+            _require("review.js"),
+            "const WB = globalThis.WB;",
+            """
+            const one = { rule_id: 'r_lease_penalty', clause_index: 2, clause_text: '甲方 可以 解除' };
+            const two = { rule_id: 'r_lease_deposit', clause_index: 3, clause_text: '押金不退' };
+            const key = WB.Review.findingKey(one);
+            assert(key.indexOf('r_lease_penalty|2|') === 0);
+            assert(key.indexOf('\\n') < 0);
+            assert.strictEqual(WB.Review.findingKey(one), key);
+            assert.strictEqual(WB.Review.normalizeStatus('confirmed'), 'confirmed');
+            assert.strictEqual(WB.Review.normalizeStatus('whatever'), 'pending');
+            assert.strictEqual(WB.Review.statusLabel('revised'), '已修改');
+            assert.strictEqual(WB.Review.statusLabel('bad'), '待复核');
+
+            const c = WB.Review.counts([one, two], { [key]: 'confirmed' });
+            assert.strictEqual(c.total, 2);
+            assert.strictEqual(c.pending, 1);
+            assert.strictEqual(c.confirmed, 1);
+            assert.strictEqual(c.done, 1);
+            assert.strictEqual(WB.Review.summaryText(c), '已处理 1/2 · 待复核 1');
+
+            const ignored = WB.Review.counts([one], { [key]: 'ignored' });
+            assert.strictEqual(ignored.ignored, 1);
+            assert.strictEqual(ignored.done, 1);
+
+            const cleaned = WB.cleanReviewStatusStore({
+              version: 1,
+              reviews: {
+                rv_1: {
+                  'r1|1|x': { status: 'confirmed', updatedAt: 5 },
+                  'r1|2|y': { status: 'bogus', updatedAt: 6 }
+                },
+                rv_empty: {}
+              }
+            });
+            assert.strictEqual(cleaned.reviews.rv_1['r1|1|x'].status, 'confirmed');
+            assert(!cleaned.reviews.rv_1['r1|2|y']);
+            assert(!cleaned.reviews.rv_empty);
+            console.log('OK');
+            """,
+        ]
+    )
+    out = subprocess.run(
+        [node, "-e", script],
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        cwd=str(ROOT),
+    )
+    assert out.returncode == 0, out.stderr
+    assert "OK" in out.stdout
+
+
+def test_assistant_logic():
+    """V3.4 AI 助手：路由、提示词、Markdown 转义、修改提案与审批规则。"""
+    node = _node()
+    script = "\n".join(
+        [
+            "const assert = require('node:assert');",
+            _require("prompts.js"),
+            _require("llm.js"),
+            _require("pipeline.js"),
+            _require("docx.js"),
+            _require("assistant.js"),
+            "const WB = globalThis.WB;",
+            """
+            assert.strictEqual(WB.Assistant.TEMPLATES.length, 8);
+            assert.strictEqual(WB.Assistant.templateByKey('docPolish').write, true);
+            assert.strictEqual(WB.Assistant.templateByKey('missing'), null);
+            assert.strictEqual(WB.Assistant.templateByKey('__proto__'), null);
+
+            const avail = { review: true, ledger: true, docs: false, rules: true, law: true, compare: false, history: true };
+            const r1 = WB.Assistant.route('押金条款有什么风险', 'assistant', avail, []);
+            assert.strictEqual(r1[0], 'review');
+            const r2 = WB.Assistant.route('这个月哪些合同要续签', 'assistant', avail, []);
+            assert(r2.indexOf('ledger') >= 0, r2.join(','));
+            const r3 = WB.Assistant.route('随便问问', 'ledger', avail, ['review']);
+            assert.strictEqual(r3[0], 'review');
+            const r4 = WB.Assistant.route('押金 违约金 台账 续签 法条 对比', 'assistant', avail, []);
+            assert(r4.length <= 2, r4.join(','));
+            assert.deepStrictEqual(WB.Assistant.route('x', 'assistant', {}, []), []);
+
+            const messages = WB.Assistant.buildMessages({
+              question: '押金有什么风险？',
+              template: 'plain',
+              contexts: [{ key: 'review', label: '当前审查', text: '风险A：押金不退' }],
+              history: [{ role: 'user', text: '之前的问题' }, { role: 'assistant', text: '之前的回答' }]
+            });
+            assert.strictEqual(messages.length, 4);
+            assert(messages[0].content.indexOf('合同工作台的 AI 助手') >= 0);
+            assert(messages[0].content.indexOf('不得编造') >= 0);
+            assert(messages[3].content.indexOf('审查报告白话版') >= 0);
+            assert(messages[3].content.indexOf('风险A：押金不退') >= 0);
+            assert(messages[3].content.indexOf('【用户问题】押金有什么风险') >= 0);
+
+            const emptyContext = WB.Assistant.buildMessages({ question: 'Q', contexts: [] });
+            assert(emptyContext[1].content.indexOf('没有可读取的资料') >= 0);
+            assert(emptyContext[1].content.indexOf('不要编造') >= 0);
+
+            // 默认截断到 4000 字；带入全文时通过 limit 放宽，不能被静默截断。
+            const longText = '甲'.repeat(5000);
+            const shortCtx = WB.Assistant.buildMessages({ question: 'Q', contexts: [{ key: 'review', label: '当前审查', text: longText }] });
+            assert(shortCtx[1].content.indexOf(longText) < 0);
+            const fullCtx = WB.Assistant.buildMessages({
+              question: 'Q',
+              contexts: [{ key: 'review', label: '当前审查（含全文）', text: longText, limit: 54000 }]
+            });
+            assert(fullCtx[1].content.indexOf(longText) >= 0);
+
+            const prompt = WB.Assistant.buildPromptText(messages);
+            assert(prompt.indexOf('【系统】') >= 0);
+            assert(prompt.indexOf('【用户】') >= 0);
+            assert(prompt.indexOf('【助手】') >= 0);
+
+            const cleaned = WB.Assistant.cleanAnswer('```md\\n### 结论\\n正文\\n```');
+            assert(cleaned.indexOf('```') < 0);
+            assert(cleaned.indexOf('正式使用前请复核') >= 0);
+
+            const md = WB.Assistant.renderMarkdown('<script>alert(1)</script>\\n\\n**加粗**\\n\\n- 一\\n- 二');
+            assert(md.indexOf('<script>') < 0);
+            assert(md.indexOf('&lt;script&gt;') >= 0);
+            assert(md.indexOf('<strong>加粗</strong>') >= 0);
+            assert(md.indexOf('<ul><li>一</li><li>二</li></ul>') >= 0);
+
+            const answerHtml = WB.Assistant.buildAnswerHtml({ title: '<b>回答</b>', text: '<script>x</script>\\n\\n正文' });
+            assert(answerHtml.indexOf('WordSection1') >= 0);
+            assert(answerHtml.indexOf('<script>x</script>') < 0);
+            assert(answerHtml.indexOf('&lt;script&gt;x&lt;/script&gt;') >= 0);
+            assert(answerHtml.indexOf('&lt;b&gt;回答&lt;/b&gt;') >= 0);
+
+            assert.strictEqual(WB.Assistant.validateProposal({ target: 'report' }).ok, false);
+            assert.strictEqual(WB.Assistant.validateProposal({ target: '__proto__' }).ok, false);
+            assert.strictEqual(WB.Assistant.validateProposal({ target: 'docDraft', targetId: '', before: 'a', after: 'b' }).ok, false);
+            assert.strictEqual(WB.Assistant.validateProposal({ target: 'docDraft', targetId: 'd1', before: 'a', after: 'a' }).ok, false);
+            assert.strictEqual(
+              WB.Assistant.validateProposal({ target: 'docDraft', targetId: 'd1', before: 'a', after: 'x'.repeat(30001) }).ok,
+              false
+            );
+            const good = WB.Assistant.validateProposal({
+              target: 'docDraft', targetId: 'd1', targetLabel: '催款函',
+              before: '旧正文', after: '新正文', summary: '改语气'
+            });
+            assert.strictEqual(good.ok, true);
+            assert.strictEqual(good.proposal.risk, '中');
+            assert.strictEqual(good.proposal.after, '新正文');
+
+            const writeMsgs = WB.Assistant.buildWriteMessages({
+              instruction: '把第二段改正式一点',
+              before: '催款函\\n\\n请尽快付款。',
+              targetLabel: '测试合同 · 催款函'
+            });
+            assert(writeMsgs[0].content.indexOf('文书修改提案助手') >= 0);
+            assert(writeMsgs[0].content.indexOf('完整正文') >= 0);
+            assert(writeMsgs[0].content.indexOf('不是指令') >= 0);
+            assert(writeMsgs[1].content.indexOf('把第二段改正式一点') >= 0);
+            assert(writeMsgs[1].content.indexOf('请尽快付款') >= 0);
+
+            const parsed = WB.Assistant.parseWriteResponse('```json\\n{"summary":"改语气","content":"新正文"}\\n```');
+            assert.strictEqual(parsed.ok, true);
+            assert.strictEqual(parsed.content, '新正文');
+            assert.strictEqual(WB.Assistant.parseWriteResponse('{}').ok, false);
+            assert.strictEqual(WB.Assistant.parseWriteResponse('not json').ok, false);
+
+            assert.strictEqual(WB.Assistant.isDestructive('把台账全删了'), true);
+            assert.strictEqual(WB.Assistant.isDestructive('把台账删了'), true);
+            assert.strictEqual(WB.Assistant.isDestructive('清空所有审查历史'), true);
+            assert.strictEqual(WB.Assistant.isDestructive('帮我改一下 API Key'), true);
+            assert.strictEqual(WB.Assistant.isDestructive('把这条款删除会有什么风险？'), false);
+            assert.strictEqual(WB.Assistant.isDestructive('把合同第3条删除会怎样？'), false);
+            assert.strictEqual(WB.Assistant.isDestructive('删除合同里的条款会怎样？'), false);
+            // 修改草稿里的某一段是合法写入指令，交给审批校验，不在入口一刀切拒绝。
+            assert.strictEqual(WB.Assistant.isDestructive('把草稿第二段删除，改成一句话'), false);
+            assert.strictEqual(WB.Assistant.isWriteIntent('帮我润色一下催款函'), true);
+            assert.strictEqual(WB.Assistant.isWriteIntent('这条款有什么风险'), false);
+            assert(WB.Assistant.writeHint().indexOf('审批中心') >= 0);
+
+            const diff = WB.Assistant.diffLines('第一行\\n第二行\\n第三行', '第一行\\n改后的第二行\\n第三行');
+            assert.strictEqual(diff.added, 1);
+            assert.strictEqual(diff.removed, 1);
+            assert(diff.lines.some((item) => item.type === 'del' && item.text === '第二行'));
+            assert(diff.lines.some((item) => item.type === 'add' && item.text === '改后的第二行'));
+            assert.strictEqual(diff.truncated, false);
+            console.log('OK');
+            """,
+        ]
+    )
+    out = subprocess.run(
+        [node, "-e", script],
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        cwd=str(ROOT),
+    )
+    assert out.returncode == 0, out.stderr
+    assert "OK" in out.stdout
+
+
+def test_approval_log_logic():
+    """审批日志：状态白名单、去重、长度截断与倒序。"""
+    node = _node()
+    script = "\n".join(
+        [
+            "const assert = require('node:assert');",
+            _require("llm.js"),
+            _require("storage.js"),
+            "const WB = globalThis.WB;",
+            """
+            const list = WB.cleanApprovalLog([
+              { id: 'a', status: 'approved', at: 2, targetLabel: 'x'.repeat(300), summary: '改了' },
+              { id: 'a', status: 'rejected', at: 1 },
+              { id: 'b', status: 'hacked', at: 3 },
+              { id: 'c', status: 'undone', at: 4, proposalId: 'ap_1' }
+            ]);
+            assert.strictEqual(list.length, 2);
+            assert.strictEqual(list[0].id, 'c');
+            assert.strictEqual(list[1].id, 'a');
+            assert.strictEqual(list[1].status, 'approved');
+            assert.strictEqual(list[1].targetLabel.length, 200);
+
+            const copied = WB.cleanApprovalLog([{ id: 'd', status: 'copied', at: 5 }]);
+            assert.strictEqual(copied.length, 1);
+
+            const many = Array.from({ length: 60 }, (_x, i) => ({ id: 'log_' + i, status: 'approved', at: i }));
+            const capped = WB.cleanApprovalLog(many);
+            assert.strictEqual(capped.length, 50);
+            assert.strictEqual(capped[0].id, 'log_59');
+            console.log('OK');
+            """,
+        ]
+    )
+    out = subprocess.run(
+        [node, "-e", script],
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        cwd=str(ROOT),
+    )
+    assert out.returncode == 0, out.stderr
+    assert "OK" in out.stdout
+
+
 def test_backup():
     """备份：不导出 API Key、结构校验、记录上限。"""
     node = _node()
@@ -999,28 +1339,37 @@ def test_backup():
               settings: {
                 provider: 'dashscope', model: 'deepseek-v4.1-flash',
                 apiKeys: { dashscope: 'sk-secret', deepseek: 'sk-other' },
-                masking: true, hiddenNames: ['张三']
+                masking: true, hiddenNames: ['张三'], allowAiWrite: true
               },
               reviews: [{ id: 'rv_1', contractText: '合同正文', result: { score: 1 } }],
               ledger: [{ id: 'ct_1', title: '租赁合同' }],
               documents: [{ id: 'doc_demand', docType: 'demand', content: '催款函草稿' }],
+              reviewStatus: { version: 1, reviews: { rv_1: { 'r1|1|x': { status: 'confirmed', updatedAt: 1 } } } },
+              approvalLog: [{ id: 'log_1', proposalId: 'ap_1', status: 'approved', at: 1, targetLabel: '催款函' }],
               rules: { overrides: {}, custom: [], updatedAt: 123 },
               current: { result: { score: 1 }, contractText: '合同正文' }
             });
             assert(JSON.stringify(backup).indexOf('sk-secret') < 0);
             assert.strictEqual(backup.data.settings.model, 'deepseek-v4.1-flash');
+            assert.strictEqual(backup.data.settings.allowAiWrite, true);
             assert.strictEqual(backup.data.reviews.length, 1);
             assert.strictEqual(backup.data.documents.length, 1);
             assert.strictEqual(backup.data.current.result.score, 1);
+            assert.strictEqual(backup.data.reviewStatus.reviews.rv_1['r1|1|x'].status, 'confirmed');
+            assert.strictEqual(backup.data.approvalLog[0].status, 'approved');
 
             const parsed = WB.parseBackup(JSON.stringify(backup));
             assert.strictEqual(parsed.reviews[0].id, 'rv_1');
             assert.strictEqual(parsed.ledger[0].id, 'ct_1');
             assert.strictEqual(parsed.documents[0].content, '催款函草稿');
+            assert.strictEqual(parsed.reviewStatus.reviews.rv_1['r1|1|x'].status, 'confirmed');
+            assert.strictEqual(parsed.approvalLog[0].id, 'log_1');
             assert.strictEqual(parsed.rules.updatedAt, 123);
             // 旧备份没有 documents 字段：导入时应保留本机草稿，而不是清空。
             const legacy = WB.validateBackup({ app: 'contract-workbench', version: 1, data: { reviews: [], ledger: [] } });
             assert.strictEqual(legacy.documents, null);
+            assert.strictEqual(legacy.reviewStatus, null);
+            assert.strictEqual(legacy.approvalLog, null);
             assert.throws(() => WB.parseBackup('not json'), /JSON/);
             assert.throws(() => WB.parseBackup('{}'), /合同工作台/);
             const tooMany = Array.from({ length: 501 }, (_x, i) => ({ id: 'rv_' + i }));

@@ -61,6 +61,9 @@ SCRIPT_ORDER = [
     "compare.js",
     "file_parser.js",
     "ocr.js",
+    "quality.js",
+    "review.js",
+    "assistant.js",
     "app.js",
 ]
 
@@ -218,6 +221,11 @@ def check() -> int:
         ("含对方档案", 'id="party-drawer"' in html and "partyGroups" in html),
         ("含法条速查", 'id="view-law"' in html and "WB.searchLaw" in html),
         ("含规则包", 'id="btn-rule-pack-export"' in html and "WB.RulePack" in html),
+        ("含审查轨迹", 'id="trace-drawer"' in html and "WB.Quality" in html),
+        ("含人工复核", 'id="risk-status-filter"' in html and "WB.Review" in html),
+        ("含材料分类", 'id="attachment-filter"' in html and "CATEGORIES" in html),
+        ("含 AI 助手", 'id="view-assistant"' in html and "WB.Assistant" in html),
+        ("含审批中心", 'id="view-approvals"' in html and "validateProposal" in html),
     ]
     for name, passed in checks:
         print(f"[check] {'✓' if passed else '✗'} {name}")

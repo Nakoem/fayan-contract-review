@@ -76,6 +76,25 @@ const MOCK = String.raw`(() => {
       };
     }
     const sys = first || "";
+    window.__mockCalls = (window.__mockCalls || 0) + 1;
+    if (sys.indexOf("合同工作台的 AI 助手") >= 0) {
+      window.__mockAssistantUser = (opts.messages && opts.messages[opts.messages.length - 1] && opts.messages[opts.messages.length - 1].content) || "";
+      return {
+        content: "### 结论\n当前合同最需要注意的是 **违约金过高**。\n\n- 违约金按日 5%，明显偏高\n- 单方解除条件较宽\n\n以上为 AI 辅助草稿，正式使用前请复核。",
+        usage: null
+      };
+    }
+    if (sys.indexOf("文书修改提案助手") >= 0) {
+      window.__mockWriteUser = (opts.messages && opts.messages[opts.messages.length - 1] && opts.messages[opts.messages.length - 1].content) || "";
+      const before = document.querySelector("#doc-draft").value;
+      return {
+        content: JSON.stringify({
+          summary: "把语气改正式",
+          content: before + "\n\n（已按审批修改：语气更正式）"
+        }),
+        usage: null
+      };
+    }
     if (sys.indexOf("条款抽取器") >= 0) {
       const text = document.querySelector("#contract-input").value;
       const parts = text.split(/\n\s*\n/).filter(function (s) { return s.trim(); });
@@ -169,6 +188,61 @@ async function main() {
     ok("示例合同 6 份", (await cdp.eval(`document.querySelectorAll(".sample-chip").length`)) === 6);
     ok("合同类型 6 类", (await cdp.eval(`document.querySelectorAll("#contract-type option").length`)) === 6);
 
+    const workspaceLight = await cdp.eval(`(() => {
+      const dot = document.querySelector(".workspace-dot");
+      const style = getComputedStyle(dot);
+      return { name: style.animationName, duration: style.animationDuration };
+    })()`);
+    ok(
+      "本机工作区呼吸灯",
+      workspaceLight.name.indexOf("workspaceBreathe") >= 0 && parseFloat(workspaceLight.duration) > 0,
+      JSON.stringify(workspaceLight)
+    );
+
+    const typePlacement = await cdp.eval(`(() => {
+      const wrap = document.querySelector("#contract-type").closest(".type-select-wrap");
+      const reviewType = document.querySelector("#review-type");
+      const reviewDisplay = getComputedStyle(wrap).display;
+      const reviewTypeDisplay = getComputedStyle(reviewType).display;
+      const options = reviewType.options.length;
+      document.querySelector('.nav-item[data-view="home"]').click();
+      const homeDisplay = getComputedStyle(wrap).display;
+      document.querySelector('.nav-item[data-view="review"]').click();
+      return { reviewDisplay: reviewDisplay, homeDisplay: homeDisplay, reviewTypeDisplay: reviewTypeDisplay, options: options };
+    })()`);
+    ok(
+      "合同类型只在工作台顶栏",
+      typePlacement.reviewDisplay === "none" && typePlacement.homeDisplay !== "none" &&
+        typePlacement.reviewTypeDisplay !== "none" && typePlacement.options === 6,
+      JSON.stringify(typePlacement)
+    );
+
+    const homeCopy = await cdp.eval(`(() => {
+      document.querySelector('.nav-item[data-view="home"]').click();
+      const greeting = document.querySelector("#home-greeting").textContent;
+      const sub = document.querySelector("#home-sub").textContent;
+      document.querySelector('.nav-item[data-view="review"]').click();
+      return { greeting: greeting, sub: sub };
+    })()`);
+    ok(
+      "工作台页面文案",
+      homeCopy.greeting === "每一份结论，都有据可循。" &&
+        homeCopy.sub.indexOf("专业判断") >= 0 && homeCopy.sub.indexOf("审查结果") >= 0,
+      JSON.stringify(homeCopy)
+    );
+
+    const reviewCopy = await cdp.eval(`({
+      title: document.querySelector("#review-empty .empty-title").innerText.replace(/\\s+/g, " "),
+      desc: document.querySelector("#review-empty .empty-desc").innerText
+    })`);
+    ok(
+      "合同审查页面文案",
+      reviewCopy.title.indexOf("让繁复的材料") >= 0 && reviewCopy.title.indexOf("成为清晰的判断") >= 0 &&
+        reviewCopy.desc.indexOf("Agent 整理证据与识别风险") >= 0 &&
+        reviewCopy.desc.indexOf("专业判断始终由你掌握") >= 0,
+      JSON.stringify(reviewCopy)
+    );
+
     const stanceOptions = await cdp.eval(`Array.from(document.querySelectorAll("#review-stance option")).map((o) => o.textContent)`);
     const stanceHint = await cdp.eval(`document.querySelector("#stance-hint").textContent`);
     ok(
@@ -239,6 +313,109 @@ async function main() {
     const stampText = await cdp.eval(`(document.querySelector("#report-view .report-stamp") || {}).textContent || ""`);
 
     ok("结果渲染", riskItems === 3, `风险条目 ${riskItems} 条 · 正文标色 ${marks} 处`);
+    const quality = await cdp.eval(`({
+      visible: !document.querySelector("#review-quality").classList.contains("hidden"),
+      text: document.querySelector("#review-quality").innerText.replace(/\\s+/g, " "),
+      btn: !!document.querySelector("#btn-trace")
+    })`);
+    ok(
+      "审查质量卡",
+      quality.visible && quality.text.indexOf("规则命中") >= 0 &&
+        quality.text.indexOf("总耗时") >= 0 && quality.text.indexOf("人工复核 0/3") >= 0 && quality.btn,
+      quality.text.slice(0, 90)
+    );
+
+    await cdp.eval(`(() => {
+      const s = document.querySelector("#risk-list [data-risk-status]");
+      s.value = "confirmed";
+      s.dispatchEvent(new Event("change", { bubbles: true }));
+      return true;
+    })()`);
+    await waitFor(cdp, `document.querySelector("#risk-review-summary").textContent.indexOf("已处理 1/3") >= 0`, 5000);
+    const reviewStatusState = await cdp.eval(`({
+      summary: document.querySelector("#risk-review-summary").textContent,
+      quality: document.querySelector("#review-quality").innerText.replace(/\\s+/g, " "),
+      status: document.querySelector("#risk-list [data-risk-status]").value,
+      className: document.querySelector("#risk-list [data-risk-status]").className
+    })`);
+    ok(
+      "人工复核状态",
+      reviewStatusState.summary.indexOf("已处理 1/3") >= 0 &&
+        reviewStatusState.quality.indexOf("人工复核 1/3") >= 0 &&
+        reviewStatusState.status === "confirmed" && reviewStatusState.className.indexOf("confirmed") >= 0,
+      JSON.stringify(reviewStatusState)
+    );
+    await cdp.eval(`(() => {
+      const s = document.querySelector("#risk-status-filter");
+      s.value = "confirmed";
+      s.dispatchEvent(new Event("change", { bubbles: true }));
+      return true;
+    })()`);
+    await waitFor(cdp, `document.querySelectorAll("#risk-list .risk-item").length === 1`, 5000);
+    const confirmedOnly = await cdp.eval(`document.querySelectorAll("#risk-list .risk-item").length`);
+    await cdp.eval(`(() => {
+      const s = document.querySelector("#risk-status-filter");
+      s.value = "all";
+      s.dispatchEvent(new Event("change", { bubbles: true }));
+      return true;
+    })()`);
+    await waitFor(cdp, `document.querySelectorAll("#risk-list .risk-item").length === 3`, 5000);
+    const allRiskAgain = await cdp.eval(`document.querySelectorAll("#risk-list .risk-item").length`);
+    ok("人工复核筛选", confirmedOnly === 1 && allRiskAgain === 3, `已确认 ${confirmedOnly} 条 · 全部 ${allRiskAgain} 条`);
+    await cdp.eval(`document.querySelector("#toast").classList.add("hidden"); true`);
+    await shot("ui-result-review.png");
+
+    await cdp.eval(`document.querySelector("#btn-trace").click(); true`);
+    await waitFor(cdp, `!document.querySelector("#trace-drawer").classList.contains("hidden")`, 3000);
+    const trace = await cdp.eval(`({
+      text: document.querySelector("#trace-body").innerText.replace(/\\s+/g, " "),
+      steps: document.querySelectorAll("#trace-body .trace-step").length,
+      rules: document.querySelectorAll("#trace-body .trace-rule").length,
+      sub: document.querySelector("#trace-sub").textContent
+    })`);
+    ok(
+      "审查轨迹抽屉",
+      trace.steps === 5 && trace.rules > 0 &&
+        trace.text.indexOf("执行阶段") >= 0 && trace.text.indexOf("质量复核") >= 0 &&
+        trace.text.indexOf("人工复核") >= 0 && trace.text.indexOf("已处理 1/3") >= 0 &&
+        trace.text.indexOf("规则命中") >= 0 && trace.sub.indexOf("复核") >= 0,
+      `${trace.steps} 个阶段 · ${trace.rules} 条规则 · ${trace.sub}`
+    );
+    await cdp.eval(`document.querySelector("#toast").classList.add("hidden"); true`);
+    await shot("ui-result-trace.png");
+    const rulesBefore = await cdp.eval(`(() => {
+      const all = Array.from(document.querySelectorAll("#trace-rules-list .trace-rule"));
+      const btn = document.querySelector("#btn-trace-rules-more");
+      return {
+        total: all.length,
+        visible: all.filter(function (el) { return getComputedStyle(el).display !== "none"; }).length,
+        btn: !!btn,
+        label: btn ? btn.textContent.replace(/\\s+/g, " ").trim() : ""
+      };
+    })()`);
+    await cdp.eval(`document.querySelector("#btn-trace-rules-more").click(); true`);
+    const rulesAfter = await cdp.eval(`(() => {
+      const all = Array.from(document.querySelectorAll("#trace-rules-list .trace-rule"));
+      const btn = document.querySelector("#btn-trace-rules-more");
+      return {
+        visible: all.filter(function (el) { return getComputedStyle(el).display !== "none"; }).length,
+        expanded: btn.getAttribute("aria-expanded"),
+        label: btn.textContent.replace(/\\s+/g, " ").trim()
+      };
+    })()`);
+    ok(
+      "审查轨迹规则展开",
+      rulesBefore.btn && rulesBefore.total > rulesBefore.visible &&
+        rulesBefore.label.indexOf("剩余") >= 0 &&
+        rulesAfter.visible === rulesBefore.total &&
+        rulesAfter.expanded === "true" && rulesAfter.label.indexOf("收起") >= 0,
+      `${rulesBefore.visible}/${rulesBefore.total} → ${rulesAfter.visible}/${rulesBefore.total} · ${rulesAfter.label}`
+    );
+    await shot("ui-result-trace-expanded.png");
+    await cdp.eval(`document.querySelector("#btn-trace-rules-more").click(); true`);
+    await cdp.eval(`document.querySelector("#btn-close-trace").click(); true`);
+    const traceClosed = await cdp.eval(`document.querySelector("#trace-drawer").classList.contains("hidden")`);
+    ok("审查轨迹关闭", traceClosed);
     ok("报告六段", sections === 6, `${sections} 段`);
     ok("报告已审查印章", stampText.indexOf("已审查") >= 0, stampText.trim());
     ok("签约建议", signText.indexOf("修改后签") >= 0, signText.trim());
@@ -304,6 +481,8 @@ async function main() {
         report: getComputedStyle(document.querySelector("#report-view")).display,
         contract: getComputedStyle(document.querySelector(".contract-panel")).display,
         toolbar: getComputedStyle(document.querySelector(".result-toolbar")).display,
+        quality: getComputedStyle(document.querySelector("#review-quality")).display,
+        reviewBar: getComputedStyle(document.querySelector("#risk-review-bar")).display,
         otherViews: ["view-home", "view-ledger", "view-documents", "view-templates", "view-compare", "view-clauses", "view-law", "view-rules"]
           .map(function (id) { return getComputedStyle(document.getElementById(id)).display; })
       };
@@ -312,7 +491,9 @@ async function main() {
     const printOthersHidden = printStyles.otherViews.every((d) => d === "none");
     ok(
       "打印样式只保留报告",
-      printStyles.report === "block" && printStyles.contract === "none" && printStyles.toolbar === "none" && printOthersHidden,
+      printStyles.report === "block" && printStyles.contract === "none" &&
+        printStyles.toolbar === "none" && printStyles.quality === "none" &&
+        printStyles.reviewBar === "none" && printOthersHidden,
       JSON.stringify(printStyles)
     );
 
@@ -394,13 +575,13 @@ async function main() {
     await sleep(250);
     const reminderCount = (await waitFor(cdp, `document.querySelectorAll("#home-reminder-list .reminder-item").length`, 3000).catch(() => 0)) || 0;
     const reminderText = await cdp.eval(`document.querySelector("#home-reminder-list").innerText.replace(/\\s+/g, " ")`);
-    ok("案头到期提醒", reminderCount >= 2, `${reminderCount} 条 · ${reminderText}`);
+    ok("工作台到期提醒", reminderCount >= 2, `${reminderCount} 条 · ${reminderText}`);
 
     await cdp.eval(`document.querySelector("#home-reminder-list .reminder-item").click(); true`);
     await waitFor(cdp, `!document.querySelector("#ledger-drawer").classList.contains("hidden")`, 3000);
     const reminderEditTitle = await cdp.eval(`document.querySelector("#ledger-form-title").textContent`);
     await cdp.eval(`document.querySelector("#btn-cancel-ledger").click(); true`);
-    ok("案头待办打开编辑", reminderEditTitle === "编辑合同", reminderEditTitle);
+    ok("工作台待办打开编辑", reminderEditTitle === "编辑合同", reminderEditTitle);
 
     await cdp.eval(`document.querySelector('.nav-item[data-view="ledger"]').click(); true`);
     await sleep(250);
@@ -511,7 +692,7 @@ async function main() {
       };
     })()`);
     ok(
-      "附件上传",
+      "材料上传",
       attachmentState.rows === 1 &&
         attachmentState.name === "ui-attachment.txt" &&
         attachmentState.size > 0 &&
@@ -520,6 +701,66 @@ async function main() {
         attachmentState.enabled,
       JSON.stringify(attachmentState)
     );
+
+    await cdp.eval(`(() => {
+      const s = document.querySelector("#ledger-attachments [data-attachment-category]");
+      s.value = "payment";
+      s.dispatchEvent(new Event("change", { bubbles: true }));
+      return true;
+    })()`);
+    await waitFor(cdp, `(async () => { const m = await WB.Attachments.list(${JSON.stringify(attachmentEntryId)}); return m[0] && m[0].category === "payment"; })()`, 5000);
+    await cdp.eval(`(() => {
+      const n = document.querySelector("#ledger-attachments [data-attachment-note]");
+      n.value = "v2 已盖章";
+      n.dispatchEvent(new Event("change", { bubbles: true }));
+      return true;
+    })()`);
+    await waitFor(cdp, `(async () => { const m = await WB.Attachments.list(${JSON.stringify(attachmentEntryId)}); return m[0] && m[0].note === "v2 已盖章"; })()`, 5000);
+    await cdp.eval(`(() => {
+      const s = document.querySelector("#attachment-filter");
+      s.value = "payment";
+      s.dispatchEvent(new Event("change", { bubbles: true }));
+      return true;
+    })()`);
+    await waitFor(cdp, `document.querySelectorAll("#ledger-attachments .attachment-row").length === 1`, 5000);
+    const paymentFiltered = await cdp.eval(`document.querySelector("#attachment-summary").textContent`);
+    await cdp.eval(`(() => {
+      const s = document.querySelector("#attachment-filter");
+      s.value = "contract";
+      s.dispatchEvent(new Event("change", { bubbles: true }));
+      return true;
+    })()`);
+    await waitFor(cdp, `document.querySelectorAll("#ledger-attachments .attachment-row").length === 0`, 5000);
+    const contractFiltered = await cdp.eval(`document.querySelector("#attachment-summary").textContent`);
+    await cdp.eval(`(() => {
+      const s = document.querySelector("#attachment-filter");
+      s.value = "all";
+      s.dispatchEvent(new Event("change", { bubbles: true }));
+      return true;
+    })()`);
+    await waitFor(cdp, `document.querySelectorAll("#ledger-attachments .attachment-row").length === 1`, 5000);
+    const materialMeta = await cdp.eval(`(async () => {
+      const m = (await WB.Attachments.list(${JSON.stringify(attachmentEntryId)}))[0];
+      return {
+        category: m && m.category,
+        note: m && m.note,
+        label: document.querySelector("#ledger-attachments [data-attachment-category]") ? document.querySelector("#ledger-attachments [data-attachment-category]").selectedOptions[0].textContent : ""
+      };
+    })()`);
+    ok(
+      "材料分类与版本",
+      materialMeta.category === "payment" && materialMeta.note === "v2 已盖章" &&
+        materialMeta.label === "付款凭证" &&
+        paymentFiltered.indexOf("显示 1 份") >= 0 && contractFiltered.indexOf("显示 0 份") >= 0,
+      JSON.stringify({ materialMeta, paymentFiltered, contractFiltered })
+    );
+    await cdp.eval(`(() => {
+      const b = document.querySelector("#ledger-drawer .drawer-body");
+      if (b) b.scrollTop = b.scrollHeight;
+      document.querySelector("#toast").classList.add("hidden");
+      return true;
+    })()`);
+    await sleep(150);
     await shot("ui-attachment.png");
     await cdp.eval(`document.querySelector("#btn-cancel-ledger").click(); true`);
 
@@ -649,6 +890,336 @@ async function main() {
       3000
     ).catch(() => false);
     ok("打开已保存草稿", !!docReopened);
+
+    // ── AI 助手：只读问答 / 上下文路由 / 破坏性请求拒绝 ──
+    await cdp.eval(`document.querySelector('.nav-item[data-view="assistant"]').click(); true`);
+    await waitFor(cdp, `!document.querySelector("#view-assistant").classList.contains("hidden")`, 3000);
+    const assistantInit = await cdp.eval(`({
+      templates: document.querySelectorAll("#assistant-templates .assistant-template").length,
+      allowWrite: document.querySelector("#assistant-allow-write").checked,
+      noKey: !document.querySelector("#assistant-nokey").classList.contains("hidden"),
+      empty: !document.querySelector("#assistant-empty").classList.contains("hidden")
+    })`);
+    ok(
+      "AI 助手入口",
+      assistantInit.templates === 8 && assistantInit.allowWrite === false &&
+        assistantInit.noKey === false && assistantInit.empty === true,
+      JSON.stringify(assistantInit)
+    );
+
+    await cdp.eval(`(() => {
+      const ta = document.querySelector("#assistant-question");
+      ta.value = "押金条款有什么风险？";
+      ta.dispatchEvent(new Event("input", { bubbles: true }));
+      document.querySelector("#btn-assistant-ask").click();
+      return true;
+    })()`);
+    await waitFor(cdp, `document.querySelectorAll("#assistant-thread .assistant-ai").length === 1`, 5000);
+    const assistantAnswer = await cdp.eval(`({
+      text: (document.querySelector("#assistant-thread .assistant-answer") || {}).innerText || "",
+      strong: document.querySelectorAll("#assistant-thread .assistant-answer strong").length,
+      list: document.querySelectorAll("#assistant-thread .assistant-answer li").length,
+      chips: Array.from(document.querySelectorAll("#assistant-context .assistant-chip")).map(function (el) { return el.textContent; }),
+      user: window.__mockAssistantUser || ""
+    })`);
+    ok(
+      "AI 助手只读问答",
+      assistantAnswer.text.indexOf("违约金过高") >= 0 &&
+        assistantAnswer.strong > 0 && assistantAnswer.list >= 2 &&
+        assistantAnswer.chips.some(function (c) { return c.indexOf("当前审查") >= 0; }) &&
+        assistantAnswer.user.indexOf("主要风险") >= 0,
+      `${assistantAnswer.text.length} 字 · ${assistantAnswer.chips.join(" / ")}`
+    );
+    const assistantLayout = await cdp.eval(`(() => {
+      const main = document.querySelector(".assistant-main").getBoundingClientRect();
+      const side = document.querySelector(".assistant-side").getBoundingClientRect();
+      const size = function (selector) { return parseFloat(getComputedStyle(document.querySelector(selector)).fontSize); };
+      return {
+        mainLeft: main.left,
+        sideLeft: side.left,
+        mainWidth: main.width,
+        sideWidth: side.width,
+        title: size("#view-assistant .view-title"),
+        answer: size("#assistant-thread .assistant-answer"),
+        template: size("#assistant-templates .assistant-template b"),
+        input: size("#assistant-question")
+      };
+    })()`);
+    ok(
+      "AI 助手对话左置与字号",
+      assistantLayout.mainLeft < assistantLayout.sideLeft &&
+        assistantLayout.mainWidth > assistantLayout.sideWidth &&
+        assistantLayout.title === 25 && assistantLayout.answer === 12.5 &&
+        assistantLayout.template === 12 && assistantLayout.input === 12.5,
+      JSON.stringify(assistantLayout)
+    );
+
+    await cdp.eval(`document.querySelector("#assistant-context .assistant-chip[data-context-view]").click(); true`);
+    const contextPreview = await cdp.eval(`({
+      hidden: document.querySelector("#assistant-context-preview").classList.contains("hidden"),
+      text: document.querySelector("#assistant-context-preview").innerText
+    })`);
+    ok(
+      "AI 上下文可展开查看",
+      !contextPreview.hidden && contextPreview.text.indexOf("主要风险") >= 0 &&
+        contextPreview.text.indexOf("只在本机展示") >= 0,
+      contextPreview.text.slice(0, 60)
+    );
+    await shot("ui-assistant.png");
+
+    await cdp.eval(`(() => {
+      const cb = document.querySelector("#assistant-fulltext");
+      cb.checked = true;
+      cb.dispatchEvent(new Event("change", { bubbles: true }));
+      return true;
+    })()`);
+    const fullNote = await cdp.eval(`document.querySelector("#assistant-fulltext-note").textContent`);
+    await cdp.eval(`(() => {
+      const ta = document.querySelector("#assistant-question");
+      ta.value = "合同全文里还有哪些高风险条款？";
+      ta.dispatchEvent(new Event("input", { bubbles: true }));
+      document.querySelector("#btn-assistant-ask").click();
+      return true;
+    })()`);
+    await waitFor(cdp, `document.querySelectorAll("#assistant-thread .assistant-ai").length === 2`, 5000);
+    const fullAsk = await cdp.eval(`({
+      user: window.__mockAssistantUser || "",
+      chips: Array.from(document.querySelectorAll("#assistant-context .assistant-chip")).map(function (el) { return el.textContent; })
+    })`);
+    ok(
+      "AI 助手带入全文",
+      fullNote.indexOf("本次将发送") >= 0 &&
+        fullAsk.user.indexOf("【合同全文】") >= 0 && fullAsk.user.indexOf("第一条") >= 0 &&
+        fullAsk.chips.some(function (c) { return c.indexOf("含全文") >= 0; }),
+      fullNote
+    );
+    await cdp.eval(`(() => {
+      const cb = document.querySelector("#assistant-fulltext");
+      cb.checked = false;
+      cb.dispatchEvent(new Event("change", { bubbles: true }));
+      return true;
+    })()`);
+
+    const callsBeforeRegen = await cdp.eval(`window.__mockCalls || 0`);
+    await cdp.eval(`document.querySelector("#btn-assistant-regenerate").click(); true`);
+    await waitFor(cdp, `document.querySelectorAll("#assistant-thread .assistant-ai").length === 3`, 5000);
+    const regenerated = await cdp.eval(`({
+      text: Array.from(document.querySelectorAll("#assistant-thread .assistant-ai")).pop().innerText,
+      user: window.__mockAssistantUser || "",
+      calls: window.__mockCalls || 0
+    })`);
+    ok(
+      "AI 重新生成",
+      regenerated.text.indexOf("违约金过高") >= 0 && regenerated.text.indexOf("【合同全文】") < 0 &&
+        regenerated.user.indexOf("合同全文里还有哪些高风险条款") >= 0 && regenerated.calls > callsBeforeRegen,
+      `${regenerated.calls - callsBeforeRegen} 次调用`
+    );
+
+    const callsBefore = await cdp.eval(`window.__mockCalls || 0`);
+    await cdp.eval(`(() => {
+      const ta = document.querySelector("#assistant-question");
+      ta.value = "把台账全删了";
+      ta.dispatchEvent(new Event("input", { bubbles: true }));
+      document.querySelector("#btn-assistant-ask").click();
+      return true;
+    })()`);
+    await sleep(150);
+    const destructive = await cdp.eval(`({
+      text: Array.from(document.querySelectorAll("#assistant-thread .assistant-ai")).pop().innerText,
+      calls: window.__mockCalls || 0
+    })`);
+    ok(
+      "AI 破坏性请求拒绝",
+      destructive.text.indexOf("不会执行") >= 0 && destructive.calls === callsBefore,
+      `调用 ${destructive.calls} 次`
+    );
+
+    // ── AI 修改：默认关闭 → 打开开关 → 提案 → 拒绝 / 批准 / 撤销 ──
+    await cdp.eval(`document.querySelector('[data-assistant-template="docPolish"]').click(); true`);
+    const writeOff = await cdp.eval(`({
+      chip: !document.querySelector("#assistant-write-chip").classList.contains("hidden"),
+      target: document.querySelector("#assistant-write-target").textContent,
+      disabled: document.querySelector("#btn-assistant-ask").disabled,
+      label: document.querySelector("#btn-assistant-ask").textContent
+    })`);
+    ok(
+      "AI 修改默认关闭",
+      writeOff.chip && writeOff.target.indexOf("允许 AI 修改") >= 0 &&
+        writeOff.disabled && writeOff.label.indexOf("修改提案") >= 0,
+      JSON.stringify(writeOff)
+    );
+
+    await cdp.eval(`(() => {
+      const cb = document.querySelector("#assistant-allow-write");
+      cb.checked = true;
+      cb.dispatchEvent(new Event("change", { bubbles: true }));
+      return true;
+    })()`);
+    const writeOn = await cdp.eval(`({
+      disabled: document.querySelector("#btn-assistant-ask").disabled,
+      target: document.querySelector("#assistant-write-target").textContent
+    })`);
+    ok("AI 修改开关", !writeOn.disabled && writeOn.target.indexOf("目标：") >= 0, writeOn.target);
+
+    await cdp.eval(`document.querySelector("#btn-assistant-ask").click(); true`);
+    await waitFor(
+      cdp,
+      `document.querySelector("#approval-badge").textContent === "1" && !document.querySelector("#approval-badge").classList.contains("hidden")`,
+      5000
+    );
+    const proposalState = await cdp.eval(`({
+      badge: document.querySelector("#approval-badge").textContent,
+      card: !!document.querySelector("#assistant-thread .assistant-proposal"),
+      user: window.__mockWriteUser || ""
+    })`);
+    ok(
+      "AI 修改提案生成",
+      proposalState.badge === "1" && proposalState.card && proposalState.user.indexOf("修改要求") >= 0,
+      `待审批 ${proposalState.badge} 项`
+    );
+
+    await cdp.eval(`document.querySelector('.nav-item[data-view="approvals"]').click(); true`);
+    await waitFor(cdp, `document.querySelectorAll("#approval-pending .approval-card").length === 1`, 3000);
+    const approvalCard = await cdp.eval(`({
+      text: document.querySelector("#approval-pending").innerText,
+      additions: document.querySelectorAll("#approval-pending .approval-diff-line.add").length,
+      buttons: Array.from(document.querySelectorAll("#approval-pending [data-approval-action]")).map(function (b) { return b.textContent; })
+    })`);
+    ok(
+      "审批卡参数与 diff",
+      approvalCard.text.indexOf("仅本次") >= 0 && approvalCard.text.indexOf("把语气改正式") >= 0 &&
+        approvalCard.additions > 0 &&
+        approvalCard.buttons.indexOf("批准并执行") >= 0 && approvalCard.buttons.indexOf("拒绝执行") >= 0 &&
+        approvalCard.buttons.indexOf("另存副本") >= 0,
+      `${approvalCard.additions} 行新增`
+    );
+    await shot("ui-approval.png");
+
+    const draftBeforeReject = await cdp.eval(`WB.listDocDrafts().then(function (list) { return list[0].content; })`);
+    await cdp.eval(`document.querySelector('#approval-pending [data-approval-action="reject"]').click(); true`);
+    await waitFor(cdp, `document.querySelectorAll("#approval-pending .approval-card").length === 0`, 3000);
+    const rejectState = await cdp.eval(`(async () => ({
+      draft: (await WB.listDocDrafts())[0].content,
+      log: (await WB.listApprovalLog())[0],
+      badgeHidden: document.querySelector("#approval-badge").classList.contains("hidden")
+    }))()`);
+    ok(
+      "拒绝执行不写入",
+      rejectState.draft === draftBeforeReject && rejectState.log.status === "rejected" && rejectState.badgeHidden,
+      JSON.stringify({ status: rejectState.log.status, badgeHidden: rejectState.badgeHidden })
+    );
+
+    await cdp.eval(`document.querySelector('.nav-item[data-view="assistant"]').click(); true`);
+    await cdp.eval(`document.querySelector('[data-assistant-template="docPolish"]').click(); true`);
+    await cdp.eval(`document.querySelector("#btn-assistant-ask").click(); true`);
+    await waitFor(cdp, `document.querySelector("#approval-badge").textContent === "1"`, 5000);
+    await cdp.eval(`document.querySelector('.nav-item[data-view="approvals"]').click(); true`);
+    await waitFor(cdp, `document.querySelectorAll("#approval-pending .approval-card").length === 1`, 3000);
+    await cdp.eval(`document.querySelector('#approval-pending [data-approval-action="approve"]').click(); true`);
+    await waitFor(
+      cdp,
+      `document.querySelectorAll("#approval-pending .approval-card").length === 0 && document.querySelectorAll("#approval-history .approval-log-row").length >= 2`,
+      5000
+    );
+    const approved = await cdp.eval(`(async () => ({
+      draft: (await WB.listDocDrafts())[0].content,
+      logs: (await WB.listApprovalLog()).map(function (item) { return item.status; }),
+      approvedRows: document.querySelectorAll("#approval-history .approval-status.approved").length,
+      undo: document.querySelectorAll("#approval-history [data-approval-undo]").length,
+      thread: (Array.from(document.querySelectorAll("#assistant-thread .assistant-proposal.done")).pop() || {}).textContent || ""
+    }))()`);
+    ok(
+      "批准并执行",
+      approved.draft.indexOf("已按审批修改") >= 0 && approved.logs[0] === "approved" &&
+        approved.approvedRows >= 1 && approved.undo === 1 && approved.thread.indexOf("已批准并执行") >= 0,
+      JSON.stringify({ logs: approved.logs, undo: approved.undo, thread: approved.thread })
+    );
+
+    const staleUndo = await cdp.eval(`(async () => {
+      const list = await WB.listDocDrafts();
+      const rec = list[0];
+      await WB.saveDocDraft(Object.assign({}, rec, { content: rec.content + "\\n\\n手动修改", updatedAt: Date.now() }));
+      const beforeUndo = (await WB.listDocDrafts())[0].content;
+      document.querySelector("#approval-history [data-approval-undo]").click();
+      await new Promise(function (r) { setTimeout(r, 300); });
+      return {
+        beforeUndo: beforeUndo,
+        after: (await WB.listDocDrafts())[0].content,
+        toast: document.querySelector("#toast").textContent,
+        undone: document.querySelectorAll("#approval-history .approval-status.undone").length
+      };
+    })()`);
+    ok(
+      "撤销前校验草稿变化",
+      staleUndo.after === staleUndo.beforeUndo &&
+        staleUndo.toast.indexOf("又被修改") >= 0 && staleUndo.undone === 0,
+      staleUndo.toast
+    );
+
+    await cdp.eval(`(async () => {
+      const list = await WB.listDocDrafts();
+      const rec = list[0];
+      await WB.saveDocDraft(Object.assign({}, rec, { content: ${JSON.stringify(approved.draft)}, updatedAt: Date.now() }));
+      return true;
+    })()`);
+
+    await cdp.eval(`document.querySelector("#approval-history [data-approval-undo]").click(); true`);
+    await waitFor(cdp, `document.querySelectorAll("#approval-history .approval-status.undone").length === 1`, 5000);
+    const undone = await cdp.eval(`(async () => ({
+      draft: (await WB.listDocDrafts())[0].content,
+      logs: (await WB.listApprovalLog()).map(function (item) { return item.status; }),
+      thread: (Array.from(document.querySelectorAll("#assistant-thread .assistant-proposal.done")).pop() || {}).textContent || ""
+    }))()`);
+    ok(
+      "撤销本次修改",
+      undone.draft === draftBeforeReject && undone.logs[0] === "undone" && undone.thread.indexOf("已撤销本次修改") >= 0,
+      JSON.stringify({ logs: undone.logs, thread: undone.thread })
+    );
+    await shot("ui-approval-history.png");
+
+    await cdp.eval(`document.querySelector('.nav-item[data-view="assistant"]').click(); true`);
+    await cdp.eval(`document.querySelector('[data-assistant-template="docPolish"]').click(); true`);
+    await cdp.eval(`document.querySelector("#btn-assistant-ask").click(); true`);
+    await waitFor(cdp, `document.querySelector("#approval-badge").textContent === "1"`, 5000);
+    await cdp.eval(`document.querySelector('.nav-item[data-view="approvals"]').click(); true`);
+    await waitFor(cdp, `document.querySelectorAll("#approval-pending .approval-card").length === 1`, 3000);
+    await cdp.eval(`document.querySelector('#approval-pending [data-approval-action="copy"]').click(); true`);
+    await waitFor(
+      cdp,
+      `document.querySelectorAll("#approval-pending .approval-card").length === 0 &&
+        document.querySelectorAll("#approval-history .approval-status.copied").length === 1`,
+      5000
+    );
+    const copied = await cdp.eval(`(async () => {
+      const list = await WB.listDocDrafts();
+      const copy = list.find(function (item) { return (item.contractTitle || "").indexOf("AI 副本") >= 0; });
+      const original = list.find(function (item) { return (item.contractTitle || "").indexOf("AI 副本") < 0; });
+      const log = (await WB.listApprovalLog())[0];
+      return {
+        count: list.length,
+        copyId: copy && copy.id,
+        copyKey: copy && copy.contractKey,
+        copyTitle: copy && copy.contractTitle,
+        copyContent: copy && copy.content,
+        originalContent: original && original.content,
+        originalKey: original && original.contractKey,
+        logStatus: log && log.status,
+        logLabel: log && log.actionLabel,
+        thread: (Array.from(document.querySelectorAll("#assistant-thread .assistant-proposal.done")).pop() || {}).textContent || ""
+      };
+    })()`);
+    ok(
+      "审批另存副本",
+      copied.count === 2 && copied.copyTitle.indexOf("AI 副本") >= 0 &&
+        copied.copyContent.indexOf("已按审批修改") >= 0 &&
+        copied.originalContent === draftBeforeReject && copied.copyKey !== copied.originalKey &&
+        copied.logStatus === "copied" && copied.logLabel.indexOf("另存") >= 0 &&
+        copied.thread.indexOf("已另存为副本") >= 0,
+      JSON.stringify({ count: copied.count, log: copied.logLabel, thread: copied.thread })
+    );
+    await cdp.eval(`WB.deleteDocDraft(${JSON.stringify(copied.copyId)}).then(function () { return true; })`);
+    const copyCleanup = await cdp.eval(`WB.listDocDrafts().then(function (list) { return list.length; })`);
+    ok("另存副本清理", copyCleanup === 1, `${copyCleanup} 份草稿`);
 
     // ── 合同范本：本地生成 / 表单联动 / 导出 ──
     await cdp.eval(`document.querySelector('.nav-item[data-view="templates"]').click(); true`);
@@ -870,6 +1441,16 @@ async function main() {
     const homeContractText = await cdp.eval(`document.querySelector("#home-contracts-list").innerText.replace(/\\s+/g, " ")`);
     const homeContractTools = await cdp.eval(`!document.querySelector("#home-contract-tools").classList.contains("hidden")`);
     const activeNav = await cdp.eval(`(document.querySelector(".nav-item.active") || {}).innerText || ""`);
+    const contractTable = await cdp.eval(`({
+      head: !document.querySelector("#home-contracts-head").classList.contains("hidden"),
+      columns: document.querySelectorAll("#home-contracts-head span").length,
+      cells: document.querySelectorAll("#home-contracts-list .home-contract-row .home-contract-cell").length
+    })`);
+    ok(
+      "工作台合同表",
+      contractTable.head && contractTable.columns === 5 && contractTable.cells >= 4,
+      `表头 ${contractTable.columns} 列 · 行内 ${contractTable.cells} 个单元格`
+    );
     await shot("ui-home-contracts.png");
 
     await cdp.eval(`(() => { const s = document.querySelector("#contracts-search"); s.value = "修改后对方"; s.dispatchEvent(new Event("input", { bubbles: true })); return true; })()`);
@@ -891,8 +1472,8 @@ async function main() {
 
     await cdp.eval(`document.querySelector("#home-tab-reviews").click(); true`);
     ok(
-      "案头我的合同",
-      homeContractRows === 1 && homeContractText.indexOf("修改后对方") >= 0 && homeContractTools && activeNav.indexOf("案头") >= 0,
+      "工作台我的合同",
+      homeContractRows === 1 && homeContractText.indexOf("修改后对方") >= 0 && homeContractTools && activeNav.indexOf("工作台") >= 0,
       `${homeContractRows} 条 · ${homeContractText.slice(0, 70)} · 当前 ${activeNav.trim()}`
     );
 
@@ -925,7 +1506,13 @@ async function main() {
     await sleep(250); // 等导航胶囊过渡结束再截图
     const historyCount = (await waitFor(cdp, `document.querySelectorAll("#history-list .history-item").length`, 5000).catch(() => 0)) || 0;
     const homeStats = await cdp.eval(`document.querySelector("#home-stats").innerText.replace(/\\s+/g, " ")`);
-    ok("案头历史记录", historyCount >= 1, `${historyCount} 条 · ${homeStats}`);
+    const homeStatCount = await cdp.eval(`document.querySelectorAll("#home-stats .home-stat").length`);
+    ok("工作台历史记录", historyCount >= 1, `${historyCount} 条 · ${homeStats}`);
+    ok(
+      "工作台四张统计卡",
+      homeStatCount === 4 && homeStats.indexOf("平均风险分") >= 0 && homeStats.indexOf("高风险合计") >= 0,
+      `${homeStatCount} 张 · ${homeStats.slice(0, 100)}`
+    );
     await cdp.eval(`document.querySelector("#toast").classList.add("hidden"); true`);
     await shot("ui-home.png");
 
@@ -987,6 +1574,18 @@ async function main() {
     ok("API Key 持久化", savedKey === "test-key", savedKey ? "已读取" : "未找到");
     ok("审查视角持久化", savedStance === "tenant", savedStance);
 
+    const statusAfterReload = await waitFor(
+      cdp,
+      `(() => { return Array.from(document.querySelectorAll("#risk-list [data-risk-status]")).some(function (s) { return s.value === "confirmed"; }); })()`,
+      5000
+    ).catch(() => false);
+    const qualityAfterReload = await cdp.eval(`document.querySelector("#review-quality").innerText.replace(/\\s+/g, " ")`);
+    ok(
+      "人工复核状态刷新后仍在",
+      !!statusAfterReload && qualityAfterReload.indexOf("人工复核 1/3") >= 0,
+      qualityAfterReload.slice(0, 100)
+    );
+
     await cdp.eval(`document.querySelector("#risk-list .risk-item.high").click(); true`);
     const restoredBeam = (await waitFor(cdp, `document.querySelectorAll(".hl-beam-rect").length`, 3000).catch(() => 0)) || 0;
     ok("刷新恢复后光束仍可用", restoredBeam >= 1, `${restoredBeam} 段`);
@@ -996,8 +1595,15 @@ async function main() {
     const ledgerAfterReload = (await waitFor(cdp, `document.querySelectorAll("#ledger-list .ledger-row").length`, 3000).catch(() => 0)) || 0;
     const ledgerTextAfterReload = await cdp.eval(`document.querySelector("#ledger-list").innerText`);
     ok("台账刷新后仍在", ledgerAfterReload === 1 && ledgerTextAfterReload.indexOf("修改后对方") >= 0, `${ledgerAfterReload} 条`);
-    const attachmentsAfterReload = await cdp.eval(`(async () => (await WB.Attachments.list(${JSON.stringify(attachmentEntryId)})).length)()`);
-    ok("附件刷新后仍在", attachmentsAfterReload === 1, `${attachmentsAfterReload} 个`);
+    const attachmentsAfterReload = await cdp.eval(`(async () => {
+      const m = await WB.Attachments.list(${JSON.stringify(attachmentEntryId)});
+      return { count: m.length, category: m[0] && m[0].category, note: m[0] && m[0].note };
+    })()`);
+    ok(
+      "材料分类刷新后仍在",
+      attachmentsAfterReload.count === 1 && attachmentsAfterReload.category === "payment" && attachmentsAfterReload.note === "v2 已盖章",
+      JSON.stringify(attachmentsAfterReload)
+    );
 
     await cdp.eval(`document.querySelector('.nav-item[data-view="documents"]').click(); true`);
     const draftAfterReload = await waitFor(
@@ -1427,6 +2033,50 @@ async function main() {
         templateSend.chars.indexOf("字") >= 0,
       `${templateSend.type} · ${templateSend.chars}`
     );
+
+    // ── 无 Key：本地拼提示词 / 粘贴外部回答 ──
+    await cdp.eval(`(async () => {
+      const s = await WB.loadSettings();
+      s.apiKeys.dashscope = "";
+      await WB.saveSettings(s);
+      return true;
+    })()`);
+    await reloadPage(cdp);
+    await cdp.eval(MOCK);
+    await cdp.eval(`document.querySelector('.nav-item[data-view="assistant"]').click(); true`);
+    await waitFor(cdp, `!document.querySelector("#view-assistant").classList.contains("hidden")`, 3000);
+    await cdp.eval(`(() => {
+      const ta = document.querySelector("#assistant-question");
+      ta.value = "押金有什么风险？";
+      ta.dispatchEvent(new Event("input", { bubbles: true }));
+      document.querySelector("#btn-assistant-ask").click();
+      return true;
+    })()`);
+    await waitFor(cdp, `!document.querySelector("#assistant-paste").classList.contains("hidden")`, 3000);
+    const noKey = await cdp.eval(`({
+      banner: !document.querySelector("#assistant-nokey").classList.contains("hidden"),
+      paste: !document.querySelector("#assistant-paste").classList.contains("hidden"),
+      prompt: document.querySelector("#assistant-prompt-preview").textContent,
+      status: document.querySelector("#assistant-status").textContent
+    })`);
+    ok(
+      "无 Key 提示词模式",
+      noKey.banner && noKey.paste &&
+        noKey.prompt.indexOf("【系统】") >= 0 && noKey.prompt.indexOf("本次读取的资料") >= 0 &&
+        noKey.status.indexOf("未配置 API Key") >= 0,
+      `${noKey.prompt.length} 字符提示词 · banner ${noKey.banner} · paste ${noKey.paste} · ${noKey.status}`
+    );
+    await cdp.eval(`(() => {
+      const ta = document.querySelector("#assistant-paste-input");
+      ta.value = "### 外部回答\\n\\n这是粘贴回来的回答。";
+      document.querySelector("#btn-assistant-use-paste").click();
+      return true;
+    })()`);
+    const pasted = await cdp.eval(`({
+      text: Array.from(document.querySelectorAll("#assistant-thread .assistant-ai")).pop().innerText,
+      hidden: document.querySelector("#assistant-paste").classList.contains("hidden")
+    })`);
+    ok("粘贴外部回答", pasted.text.indexOf("粘贴回来的回答") >= 0 && pasted.hidden, pasted.text.slice(0, 40));
 
     ok("无控制台异常", cdp.exceptions.length === 0, cdp.exceptions.slice(0, 3).join(" | "));
   } catch (err) {

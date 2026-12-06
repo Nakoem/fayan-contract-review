@@ -166,6 +166,41 @@ def test_rule_pack_embedded(html):
     assert "WB.RulePack" in html
 
 
+def test_quality_trace_embedded(html):
+    assert 'id="review-quality"' in html
+    assert 'id="trace-drawer"' in html
+    assert "WB.Quality" in html
+    assert "审查轨迹" in html
+
+
+def test_review_status_embedded(html):
+    assert 'id="risk-status-filter"' in html
+    assert 'id="risk-review-bar"' in html
+    assert "WB.Review" in html
+    assert "人工复核" in html
+
+
+def test_material_categories_embedded(html):
+    assert 'id="attachment-filter"' in html
+    assert "data-attachment-category" in html
+    assert "CATEGORIES" in html
+    assert "付款凭证" in html
+
+
+def test_assistant_embedded(html):
+    assert 'id="view-assistant"' in html
+    assert "WB.Assistant" in html
+    assert "buildWriteMessages" in html
+    assert "允许 AI 修改" in html
+
+
+def test_approval_center_embedded(html):
+    assert 'id="view-approvals"' in html
+    assert "APPROVAL_STATUS_LABELS" in html
+    assert "批准并执行" in html
+    assert "validateProposal" in html
+
+
 def test_file_parsers_embedded(html):
     assert 'id="pdfjs-main"' in html
     assert 'id="pdfjs-worker"' in html
@@ -202,6 +237,9 @@ def test_no_missing_scripts():
         "compare.js",
         "ocr.js",
         "backup.js",
+        "quality.js",
+        "review.js",
+        "assistant.js",
     ):
         assert (ROOT / "src" / rel).exists(), f"缺少 {rel}"
 

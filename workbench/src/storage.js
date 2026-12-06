@@ -21,6 +21,7 @@
       hiddenNames: [],
       contractType: "房屋租赁合同",
       stance: "neutral",
+      allowAiWrite: false,
     };
   };
 
@@ -38,6 +39,7 @@
       hiddenNames: Array.isArray(saved.hiddenNames) ? saved.hiddenNames : [],
       contractType: saved.contractType || base.contractType,
       stance: typeof saved.stance === "string" ? saved.stance : base.stance,
+      allowAiWrite: saved.allowAiWrite === true,
     };
   }
 
@@ -355,6 +357,191 @@
 
   WB.clearDocDrafts = async function () {
     await writeDocDrafts([]);
+    return true;
+  };
+
+  // ───────────────────────── 人工复核状态（V3.3） ─────────────────────────
+
+  const REVIEW_STATUS_KEY = "review-status";
+  const REVIEW_STATUS_MAX_REVIEWS = 200;
+  const REVIEW_STATUS_MAX_ENTRIES = 300;
+  const REVIEW_STATUS_VALID = { confirmed: 1, revised: 1, ignored: 1 };
+
+  function cleanReviewStatusMap(raw) {
+    const out = {};
+    Object.keys(raw && typeof raw === "object" ? raw : {}).slice(0, REVIEW_STATUS_MAX_ENTRIES).forEach((key) => {
+      const item = raw[key];
+      const status = typeof item === "string" ? item : item && item.status;
+      if (!REVIEW_STATUS_VALID[status]) return;
+      out[String(key).slice(0, 240)] = {
+        status: status,
+        updatedAt: Number(item && item.updatedAt) || Date.now(),
+      };
+    });
+    return out;
+  }
+
+  function cleanReviewStatusStore(raw) {
+    const source = raw && raw.reviews && typeof raw.reviews === "object" ? raw.reviews : {};
+    const reviews = {};
+    Object.keys(source).slice(0, REVIEW_STATUS_MAX_REVIEWS).forEach((reviewId) => {
+      const map = cleanReviewStatusMap(source[reviewId]);
+      if (Object.keys(map).length) reviews[String(reviewId).slice(0, 160)] = map;
+    });
+    return {
+      version: 1,
+      reviews: reviews,
+      updatedAt: Number(raw && raw.updatedAt) || 0,
+    };
+  }
+
+  async function readReviewStatusStore() {
+    let idbValue = null;
+    try { idbValue = await idbGet("settings", REVIEW_STATUS_KEY); }
+    catch (e) { idbValue = null; }
+    const idbStore = cleanReviewStatusStore(idbValue);
+    const lsStore = cleanReviewStatusStore(lsGet(REVIEW_STATUS_KEY));
+    return idbStore.updatedAt >= lsStore.updatedAt ? idbStore : lsStore;
+  }
+
+  async function writeReviewStatusStore(store) {
+    const clean = cleanReviewStatusStore(store);
+    clean.updatedAt = Date.now();
+    try {
+      await idbPut("settings", REVIEW_STATUS_KEY, clean);
+    } catch (e) {
+      if (!lsPut(REVIEW_STATUS_KEY, clean)) throw new Error("本机存储不可用，复核状态没有保存");
+      return clean;
+    }
+    lsPut(REVIEW_STATUS_KEY, clean);
+    return clean;
+  }
+
+  function simpleReviewStatus(store, reviewId) {
+    const map = (store.reviews && store.reviews[String(reviewId || "current")]) || {};
+    const out = {};
+    Object.keys(map).forEach((key) => { out[key] = map[key].status; });
+    return out;
+  }
+
+  WB.cleanReviewStatusStore = cleanReviewStatusStore;
+  WB.loadReviewStatusStore = readReviewStatusStore;
+
+  WB.getReviewStatus = async function (reviewId) {
+    const store = await readReviewStatusStore();
+    return simpleReviewStatus(store, reviewId);
+  };
+
+  WB.setReviewStatus = async function (reviewId, key, status) {
+    const id = String(reviewId || "current").slice(0, 160);
+    const mapKey = String(key || "").slice(0, 240);
+    if (!mapKey) return {};
+    const store = await readReviewStatusStore();
+    const map = Object.assign({}, store.reviews[id] || {});
+    if (status === "confirmed" || status === "revised" || status === "ignored") {
+      map[mapKey] = { status: status, updatedAt: Date.now() };
+    } else {
+      delete map[mapKey];
+    }
+    if (Object.keys(map).length) store.reviews[id] = map;
+    else delete store.reviews[id];
+    const saved = await writeReviewStatusStore(store);
+    return simpleReviewStatus(saved, id);
+  };
+
+  WB.clearReviewStatus = async function (reviewId) {
+    const id = String(reviewId || "current").slice(0, 160);
+    const store = await readReviewStatusStore();
+    delete store.reviews[id];
+    await writeReviewStatusStore(store);
+    return true;
+  };
+
+  WB.clearAllReviewStatus = async function () {
+    await writeReviewStatusStore({ version: 1, reviews: {}, updatedAt: 0 });
+    return true;
+  };
+
+  WB.replaceReviewStatus = async function (store) {
+    await writeReviewStatusStore(store);
+    return true;
+  };
+
+  // ───────────────────────── 审批日志（V3.4） ─────────────────────────
+
+  const APPROVAL_LOG_KEY = "approval-log";
+  const MAX_APPROVAL_LOG = 50;
+  const APPROVAL_STATUS = { approved: 1, copied: 1, rejected: 1, undone: 1, failed: 1 };
+
+  function cleanApprovalLogItem(item) {
+    if (!item || typeof item !== "object") return null;
+    const status = String(item.status || "");
+    if (!APPROVAL_STATUS[status]) return null;
+    const atNum = Number(item.at);
+    const at = Number.isFinite(atNum) ? atNum : Date.now();
+    return {
+      id: String(item.id || "ap_" + at).slice(0, 120),
+      proposalId: String(item.proposalId || "").slice(0, 120),
+      action: String(item.action || "docDraft").slice(0, 40),
+      actionLabel: String(item.actionLabel || "修改文书草稿").slice(0, 80),
+      targetLabel: String(item.targetLabel || "文书草稿").slice(0, 200),
+      summary: String(item.summary || "").slice(0, 200),
+      status: status,
+      at: at,
+    };
+  }
+
+  function cleanApprovalLog(list) {
+    const merged = new Map();
+    (Array.isArray(list) ? list : []).forEach((item) => {
+      const clean = cleanApprovalLogItem(item);
+      if (!clean) return;
+      const prev = merged.get(clean.id);
+      if (!prev || clean.at >= prev.at) merged.set(clean.id, clean);
+    });
+    return Array.from(merged.values())
+      .sort((a, b) => b.at - a.at)
+      .slice(0, MAX_APPROVAL_LOG);
+  }
+
+  async function readApprovalLog() {
+    let idbList = null;
+    try { idbList = await idbGet("settings", APPROVAL_LOG_KEY); }
+    catch (e) { idbList = null; }
+    return cleanApprovalLog((idbList || []).concat(lsGet(APPROVAL_LOG_KEY) || []));
+  }
+
+  async function writeApprovalLog(list) {
+    const clean = cleanApprovalLog(list);
+    try {
+      await idbPut("settings", APPROVAL_LOG_KEY, clean);
+    } catch (e) {
+      if (!lsPut(APPROVAL_LOG_KEY, clean)) throw new Error("本机存储不可用，审批日志没有保存");
+      return clean;
+    }
+    lsPut(APPROVAL_LOG_KEY, clean);
+    return clean;
+  }
+
+  WB.cleanApprovalLog = cleanApprovalLog;
+  WB.listApprovalLog = readApprovalLog;
+
+  WB.appendApprovalLog = async function (entry) {
+    const clean = cleanApprovalLogItem(entry);
+    if (!clean) return readApprovalLog();
+    const list = await readApprovalLog();
+    const rest = list.filter((item) => item.id !== clean.id);
+    rest.unshift(clean);
+    return writeApprovalLog(rest);
+  };
+
+  WB.replaceApprovalLog = async function (list) {
+    await writeApprovalLog(list);
+    return true;
+  };
+
+  WB.clearApprovalLog = async function () {
+    await writeApprovalLog([]);
     return true;
   };
 

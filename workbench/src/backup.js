@@ -23,6 +23,7 @@
       hiddenNames: Array.isArray(s.hiddenNames) ? s.hiddenNames.slice(0, 200) : [],
       contractType: s.contractType || "房屋租赁合同",
       stance: s.stance || "neutral",
+      allowAiWrite: s.allowAiWrite === true,
     };
   }
 
@@ -53,6 +54,8 @@
         reviews: reviews,
         ledger: ledger,
         documents: documents,
+        reviewStatus: p.reviewStatus && typeof p.reviewStatus === "object" ? p.reviewStatus : null,
+        approvalLog: Array.isArray(p.approvalLog) ? p.approvalLog.slice(0, 50) : null,
         rules: p.rules && typeof p.rules === "object" ? p.rules : null,
         current: p.current && typeof p.current === "object" ? p.current : null,
       },
@@ -73,6 +76,8 @@
       reviews: cleanRecords(data.reviews, "审查历史"),
       ledger: cleanRecords(data.ledger, "合同台账"),
       documents: data.documents == null ? null : cleanRecords(data.documents, "文书草稿"),
+      reviewStatus: data.reviewStatus && typeof data.reviewStatus === "object" ? data.reviewStatus : null,
+      approvalLog: Array.isArray(data.approvalLog) ? data.approvalLog.slice(0, 50) : null,
       rules: rules,
       current: current,
     };

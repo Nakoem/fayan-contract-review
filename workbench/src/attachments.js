@@ -13,6 +13,18 @@
     "pdf", "doc", "docx", "xls", "xlsx", "ppt", "pptx",
     "jpg", "jpeg", "png", "webp", "gif", "txt", "md", "zip", "rar", "7z",
   ];
+  const CATEGORIES = [
+    { key: "contract", label: "合同原件" },
+    { key: "supplement", label: "补充协议" },
+    { key: "performance", label: "履约证据" },
+    { key: "payment", label: "付款凭证" },
+    { key: "communication", label: "往来沟通" },
+    { key: "subject", label: "主体材料" },
+    { key: "other", label: "其他材料" },
+  ];
+  const CATEGORY_KEYS = {};
+  CATEGORIES.forEach((item) => { CATEGORY_KEYS[item.key] = item.label; });
+  const DEFAULT_CATEGORY = "other";
 
   let dbPromise = null;
 
@@ -62,6 +74,33 @@
     return (n / 1024 / 1024).toFixed(1) + " MB";
   }
 
+  function cleanCategory(value) {
+    return CATEGORY_KEYS[value] ? value : DEFAULT_CATEGORY;
+  }
+
+  function categoryLabel(value) {
+    return CATEGORY_KEYS[cleanCategory(value)];
+  }
+
+  function cleanNote(value) {
+    return String(value == null ? "" : value).replace(/\s+/g, " ").trim().slice(0, 200);
+  }
+
+  function normalizeMeta(meta) {
+    if (!meta || typeof meta !== "object" || !meta.id) return null;
+    return {
+      id: String(meta.id).slice(0, 120),
+      entryId: String(meta.entryId || "").slice(0, 160),
+      name: String(meta.name || "未命名附件").slice(0, 160),
+      type: String(meta.type || "").slice(0, 120),
+      size: Number(meta.size) || 0,
+      createdAt: Number(meta.createdAt) || Date.now(),
+      category: cleanCategory(meta.category),
+      note: cleanNote(meta.note),
+      updatedAt: Number(meta.updatedAt) || Number(meta.createdAt) || 0,
+    };
+  }
+
   /** 返回空字符串表示可以添加，否则返回给用户看的原因。 */
   function checkFile(file, usedBytes) {
     if (!file || !file.name) return "没有选择文件";
@@ -77,9 +116,10 @@
     return "";
   }
 
-  async function add(entryId, file) {
+  async function add(entryId, file, options) {
     if (!entryId) throw new Error("缺少合同 id");
     const db = await openDB();
+    const extra = options && typeof options === "object" ? options : {};
     const meta = {
       id: newId(),
       entryId: String(entryId),
@@ -87,6 +127,9 @@
       type: String(file.type || ""),
       size: Number(file.size) || 0,
       createdAt: Date.now(),
+      category: cleanCategory(extra.category),
+      note: cleanNote(extra.note),
+      updatedAt: Date.now(),
     };
     return new Promise((resolve, reject) => {
       const tx = db.transaction(["meta", "files"], "readwrite");
@@ -103,7 +146,10 @@
       const tx = db.transaction("meta", "readonly");
       const index = tx.objectStore("meta").index("entryId");
       const req = index.getAll(String(entryId));
-      req.onsuccess = () => resolve((req.result || []).sort((a, b) => Number(b.createdAt) - Number(a.createdAt)));
+      req.onsuccess = () => resolve((req.result || [])
+        .map(normalizeMeta)
+        .filter(Boolean)
+        .sort((a, b) => Number(b.createdAt) - Number(a.createdAt)));
       req.onerror = () => reject(req.error);
     }));
   }
@@ -112,8 +158,32 @@
     return openDB().then((db) => new Promise((resolve, reject) => {
       const tx = db.transaction("meta", "readonly");
       const req = tx.objectStore("meta").getAll();
-      req.onsuccess = () => resolve(req.result || []);
+      req.onsuccess = () => resolve((req.result || []).map(normalizeMeta).filter(Boolean));
       req.onerror = () => reject(req.error);
+    }));
+  }
+
+  function update(id, patch) {
+    return openDB().then((db) => new Promise((resolve, reject) => {
+      const tx = db.transaction("meta", "readwrite");
+      const store = tx.objectStore("meta");
+      const req = store.get(String(id));
+      req.onsuccess = () => {
+        const meta = normalizeMeta(req.result);
+        if (!meta) {
+          reject(new Error("附件不存在"));
+          return;
+        }
+        const next = patch && typeof patch === "object" ? patch : {};
+        if (Object.prototype.hasOwnProperty.call(next, "category")) meta.category = cleanCategory(next.category);
+        if (Object.prototype.hasOwnProperty.call(next, "note")) meta.note = cleanNote(next.note);
+        meta.updatedAt = Date.now();
+        store.put(meta);
+      };
+      req.onerror = () => reject(req.error);
+      tx.oncomplete = () => resolve(true);
+      tx.onerror = () => reject(tx.error || new Error("附件信息保存失败"));
+      tx.onabort = () => reject(tx.error || new Error("附件信息保存已中止"));
     }));
   }
 
@@ -163,10 +233,15 @@
     MAX_FILE,
     MAX_TOTAL,
     ALLOWED,
+    CATEGORIES,
+    DEFAULT_CATEGORY,
     extension,
     formatSize,
+    cleanCategory,
+    categoryLabel,
     checkFile,
     add,
+    update,
     list,
     listAll,
     getBlob,

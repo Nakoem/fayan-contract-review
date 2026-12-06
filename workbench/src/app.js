@@ -23,6 +23,8 @@
     wallet: '<path d="M4 7.5A2.5 2.5 0 0 1 6.5 5H18a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H6.5A2.5 2.5 0 0 1 4 16.5z"/><path d="M4 8.5h16"/><circle cx="16" cy="13.5" r="1.2"/>',
     edit: '<path d="M4 20h4l10-10-4-4L4 16z"/><path d="m13.5 5.5 4 4"/>',
     trash: '<path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/><path d="M10 11v5M14 11v5"/>',
+    assistant: '<path d="M4 5.5A1.5 1.5 0 0 1 5.5 4h13A1.5 1.5 0 0 1 20 5.5v9a1.5 1.5 0 0 1-1.5 1.5H10l-4.5 4v-4H5.5A1.5 1.5 0 0 1 4 14.5z"/><path d="M8 9h8M8 12h5"/>',
+    approval: '<path d="M12 3l7 3v6c0 4.2-2.9 7.4-7 9-4.1-1.6-7-4.8-7-9V6z"/><path d="m9 12 2 2 4-4"/>',
   };
 
   const STEPS = [
@@ -78,6 +80,10 @@
     ledgerType: "全部类型",
     editingLedgerId: null,
     attachmentCounts: {},
+    attachmentFilter: "all",
+    reviewStatus: {},
+    reviewStatusFilter: "all",
+    reviewStatusToken: 0,
     partyQuery: "",
     partyOpen: "",
     lastReviewId: null,
@@ -104,6 +110,23 @@
     compareOldTitle: "",
     compareNewTitle: "",
     compareResult: null,
+    currentView: "review",
+    assistantTemplate: "",
+    assistantThread: [],
+    assistantBusy: false,
+    assistantWriteMode: false,
+    assistantContextKeys: [],
+    assistantContexts: [],
+    assistantExcluded: {},
+    assistantFulltext: false,
+    assistantLastPrompt: "",
+    assistantLastQuestion: "",
+    assistantMaskMap: null,
+    assistantAskToken: 0,
+    pendingApprovals: [],
+    approvalLog: [],
+    approvalUndo: null,
+    approvalBusy: false,
   };
 
   const ui = {};
@@ -121,6 +144,8 @@
     state.ledger = ledger;
     await refreshAttachmentCounts();
     await loadDocDrafts();
+    try { state.approvalLog = await WB.listApprovalLog(); }
+    catch (e) { state.approvalLog = []; }
     if (WB.RuleStore) {
       try { await WB.RuleStore.load(); } catch (e) { /* 保留内置默认规则 */ }
       WB.RuleStore.onRemoteChange = refreshRulesFromStorage;
@@ -137,6 +162,8 @@
     renderSamples();
     renderClauseFilters();
     renderClauses();
+    renderAssistantTemplates();
+    updateApprovalBadge();
     bindEvents();
     updateModelStatus();
 
@@ -156,6 +183,7 @@
 
   function cacheUI() {
     ui.typeSelect = $("#contract-type");
+    ui.reviewType = $("#review-type");
     ui.stanceSelect = $("#review-stance");
     ui.stanceHint = $("#stance-hint");
     ui.modelStatus = $("#model-status");
@@ -178,8 +206,12 @@
     ui.pipeline = $("#pipeline");
     ui.pipelineResult = $("#pipeline-result");
     ui.resultStats = $("#result-stats");
+    ui.reviewQuality = $("#review-quality");
     ui.contractView = $("#contract-view");
     ui.riskList = $("#risk-list");
+    ui.riskReviewBar = $("#risk-review-bar");
+    ui.riskStatusFilter = $("#risk-status-filter");
+    ui.riskReviewSummary = $("#risk-review-summary");
     ui.riskCount = $("#risk-count");
     ui.reportView = $("#report-view");
     ui.clauseFilters = $("#clause-filters");
@@ -224,6 +256,7 @@
     ui.homeContractTools = $("#home-contract-tools");
     ui.homeReviewsPane = $("#home-reviews-pane");
     ui.homeContractsPane = $("#home-contracts-pane");
+    ui.homeContractsHead = $("#home-contracts-head");
     ui.homeContractsList = $("#home-contracts-list");
     ui.homeLedgerAll = $("#btn-home-ledger-all");
     ui.contractsSearch = $("#contracts-search");
@@ -266,6 +299,8 @@
     ui.ledgerPayments = $("#ledger-payments");
     ui.btnAddPayment = $("#btn-add-payment");
     ui.ledgerAttachments = $("#ledger-attachments");
+    ui.attachmentFilter = $("#attachment-filter");
+    ui.attachmentSummary = $("#attachment-summary");
     ui.btnAddAttachment = $("#btn-add-attachment");
     ui.attachmentInput = $("#attachment-input");
     ui.ledgerNote = $("#ledger-note");
@@ -322,8 +357,42 @@
     ui.compareStatus = $("#compare-status");
     ui.compareEmpty = $("#compare-empty");
     ui.compareOutput = $("#compare-output");
+    ui.assistantTemplates = $("#assistant-templates");
+    ui.assistantQuestion = $("#assistant-question");
+    ui.assistantAllowWrite = $("#assistant-allow-write");
+    ui.assistantWriteChip = $("#assistant-write-chip");
+    ui.assistantWriteTarget = $("#assistant-write-target");
+    ui.btnAssistantExitWrite = $("#btn-assistant-exit-write");
+    ui.assistantFulltext = $("#assistant-fulltext");
+    ui.assistantFulltextNote = $("#assistant-fulltext-note");
+    ui.btnAssistantAsk = $("#btn-assistant-ask");
+    ui.btnAssistantClear = $("#btn-assistant-clear");
+    ui.assistantContext = $("#assistant-context");
+    ui.assistantThread = $("#assistant-thread");
+    ui.assistantEmpty = $("#assistant-empty");
+    ui.assistantNoKey = $("#assistant-nokey");
+    ui.btnAssistantPrompt = $("#btn-assistant-prompt");
+    ui.assistantPaste = $("#assistant-paste");
+    ui.assistantPromptPreview = $("#assistant-prompt-preview");
+    ui.assistantPasteInput = $("#assistant-paste-input");
+    ui.btnAssistantUsePaste = $("#btn-assistant-use-paste");
+    ui.assistantStatus = $("#assistant-status");
+    ui.assistantContextPreview = $("#assistant-context-preview");
+    ui.btnAssistantRegenerate = $("#btn-assistant-regenerate");
+    ui.btnAssistantCopy = $("#btn-assistant-copy");
+    ui.btnAssistantExport = $("#btn-assistant-export");
+    ui.approvalBadge = $("#approval-badge");
+    ui.approvalSummary = $("#approval-summary");
+    ui.approvalPending = $("#approval-pending");
+    ui.approvalHistoryCount = $("#approval-history-count");
+    ui.approvalHistory = $("#approval-history");
+    ui.btnApprovalReview = $("#btn-approval-review");
     ui.drawer = $("#settings-drawer");
     ui.backdrop = $("#settings-backdrop");
+    ui.traceDrawer = $("#trace-drawer");
+    ui.traceBackdrop = $("#trace-backdrop");
+    ui.traceSub = $("#trace-sub");
+    ui.traceBody = $("#trace-body");
     ui.toast = $("#toast");
     ui.errorTitle = $("#error-title");
     ui.errorDetail = $("#error-detail");
@@ -347,9 +416,11 @@
   // ═════════════ 初始化数据 ═════════════
 
   function populateTypes() {
-    ui.typeSelect.innerHTML = WB.CONTRACT_TYPES.map(
+    const options = WB.CONTRACT_TYPES.map(
       (t) => `<option value="${esc(t)}">${esc(t)}</option>`
     ).join("");
+    ui.typeSelect.innerHTML = options;
+    if (ui.reviewType) ui.reviewType.innerHTML = options;
     setType(state.settings.contractType || WB.CONTRACT_TYPES[0], false);
   }
 
@@ -381,6 +452,7 @@
   function setType(type, persist) {
     if (!WB.CONTRACT_TYPES.includes(type)) return;
     ui.typeSelect.value = type;
+    if (ui.reviewType) ui.reviewType.value = type;
     state.settings.contractType = type;
     populateStances(type);
     if (persist !== false) WB.saveSettings(state.settings).catch(() => {});
@@ -840,6 +912,7 @@
     });
 
     ui.typeSelect.addEventListener("change", () => setType(ui.typeSelect.value));
+    if (ui.reviewType) ui.reviewType.addEventListener("change", () => setType(ui.reviewType.value));
     ui.stanceSelect.addEventListener("change", () => {
       state.settings.stance = ui.stanceSelect.value;
       updateStanceHint();
@@ -901,6 +974,26 @@
     $("#btn-back").addEventListener("click", showEmpty);
 
     $("#btn-export").addEventListener("click", exportDoc);
+    if (ui.reviewQuality) {
+      ui.reviewQuality.addEventListener("click", (e) => {
+        if (e.target.closest("#btn-trace")) openTrace();
+      });
+    }
+    if (ui.traceBackdrop) ui.traceBackdrop.addEventListener("click", closeTrace);
+    const btnCloseTrace = $("#btn-close-trace");
+    if (btnCloseTrace) btnCloseTrace.addEventListener("click", closeTrace);
+    if (ui.traceBody) {
+      ui.traceBody.addEventListener("click", (e) => {
+        const btn = e.target.closest("#btn-trace-rules-more");
+        if (!btn) return;
+        const list = $("#trace-rules-list");
+        if (!list) return;
+        const open = list.classList.toggle("expanded");
+        btn.setAttribute("aria-expanded", open ? "true" : "false");
+        const label = btn.querySelector(".trace-more-label");
+        if (label) label.textContent = open ? "收起规则" : `展开剩余 ${btn.dataset.count} 条规则`;
+      });
+    }
     $("#btn-print").addEventListener("click", () => {
       if (!state.lastResult) return;
       activateTab("report");
@@ -913,10 +1006,30 @@
     });
 
     ui.riskList.addEventListener("click", (e) => {
+      if (e.target.closest("[data-risk-status]")) return;
       const btn = e.target.closest(".risk-item");
       if (!btn) return;
       jumpToRisk(btn.dataset.idx, btn);
     });
+    ui.riskList.addEventListener("change", (e) => {
+      const select = e.target.closest("[data-risk-status]");
+      if (!select) return;
+      setRiskReviewStatus(select.dataset.riskStatus, select.value);
+    });
+    ui.riskList.addEventListener("keydown", (e) => {
+      if (e.key !== "Enter" && e.key !== " ") return;
+      if (e.target.closest("[data-risk-status]")) return;
+      const btn = e.target.closest(".risk-item");
+      if (!btn) return;
+      e.preventDefault();
+      jumpToRisk(btn.dataset.idx, btn);
+    });
+    if (ui.riskStatusFilter) {
+      ui.riskStatusFilter.addEventListener("change", () => {
+        state.reviewStatusFilter = ui.riskStatusFilter.value || "all";
+        if (state.lastResult) renderRiskList(state.lastResult);
+      });
+    }
 
     ui.clauseFilters.addEventListener("click", (e) => {
       const btn = e.target.closest("[data-type]");
@@ -1166,13 +1279,19 @@
     if (ui.btnAddAttachment) {
       ui.btnAddAttachment.addEventListener("click", () => {
         if (!state.editingLedgerId) {
-          toast("先保存合同，再添加附件");
+          toast("先保存合同，再添加材料");
           return;
         }
         if (ui.attachmentInput) ui.attachmentInput.click();
       });
     }
     if (ui.attachmentInput) ui.attachmentInput.addEventListener("change", handleAttachmentFiles);
+    if (ui.attachmentFilter) {
+      ui.attachmentFilter.addEventListener("change", () => {
+        state.attachmentFilter = ui.attachmentFilter.value || "all";
+        if (state.editingLedgerId) renderAttachments(state.editingLedgerId);
+      });
+    }
     if (ui.ledgerAttachments) {
       ui.ledgerAttachments.addEventListener("click", (e) => {
         const dl = e.target.closest("[data-download-attachment]");
@@ -1182,6 +1301,15 @@
         }
         const del = e.target.closest("[data-delete-attachment]");
         if (del) deleteAttachment(del.dataset.deleteAttachment);
+      });
+      ui.ledgerAttachments.addEventListener("change", (e) => {
+        const category = e.target.closest("[data-attachment-category]");
+        if (category) {
+          updateAttachmentMeta(category.dataset.attachmentCategory, { category: category.value });
+          return;
+        }
+        const note = e.target.closest("[data-attachment-note]");
+        if (note) updateAttachmentMeta(note.dataset.attachmentNote, { note: note.value });
       });
     }
     $("#btn-add-ledger").addEventListener("click", addCurrentToLedger);
@@ -1227,6 +1355,81 @@
     if (ui.btnCompareRun) ui.btnCompareRun.addEventListener("click", runCompare);
     if (ui.btnCompareExport) ui.btnCompareExport.addEventListener("click", exportCompare);
     if (ui.compareOnlyChanged) ui.compareOnlyChanged.addEventListener("change", renderCompareResult);
+
+    if (ui.assistantTemplates) {
+      ui.assistantTemplates.addEventListener("click", (e) => {
+        const btn = e.target.closest("[data-assistant-template]");
+        if (!btn) return;
+        selectAssistantTemplate(btn.dataset.assistantTemplate);
+      });
+    }
+    if (ui.btnAssistantAsk) ui.btnAssistantAsk.addEventListener("click", askAssistant);
+    if (ui.assistantQuestion) {
+      ui.assistantQuestion.addEventListener("keydown", (e) => {
+        if ((e.ctrlKey || e.metaKey) && e.key === "Enter") {
+          e.preventDefault();
+          askAssistant();
+        }
+      });
+    }
+    if (ui.btnAssistantClear) ui.btnAssistantClear.addEventListener("click", clearAssistantThread);
+    if (ui.assistantAllowWrite) ui.assistantAllowWrite.addEventListener("change", toggleAllowAiWrite);
+    if (ui.btnAssistantExitWrite) ui.btnAssistantExitWrite.addEventListener("click", () => setAssistantWriteMode(false));
+    if (ui.assistantFulltext) ui.assistantFulltext.addEventListener("change", () => {
+      state.assistantFulltext = ui.assistantFulltext.checked;
+      updateAssistantFulltextNote();
+    });
+    if (ui.btnAssistantRegenerate) ui.btnAssistantRegenerate.addEventListener("click", regenerateAssistantAnswer);
+    if (ui.btnAssistantCopy) ui.btnAssistantCopy.addEventListener("click", copyAssistantAnswer);
+    if (ui.btnAssistantExport) ui.btnAssistantExport.addEventListener("click", exportAssistantAnswer);
+    if (ui.btnAssistantPrompt) ui.btnAssistantPrompt.addEventListener("click", askAssistant);
+    if (ui.btnAssistantUsePaste) ui.btnAssistantUsePaste.addEventListener("click", usePastedAssistantAnswer);
+    if (ui.assistantContext) {
+      ui.assistantContext.addEventListener("click", (e) => {
+        const remove = e.target.closest("[data-context-remove]");
+        if (remove) {
+          state.assistantExcluded[remove.dataset.contextRemove] = true;
+          state.assistantContextKeys = state.assistantContextKeys.filter((key) => key !== remove.dataset.contextRemove);
+          state.assistantContexts = state.assistantContexts.filter((item) => item.key !== remove.dataset.contextRemove);
+          renderAssistantContext(state.assistantContexts);
+          return;
+        }
+        const view = e.target.closest("[data-context-view]");
+        if (view) showAssistantContextPreview(view.dataset.contextView);
+      });
+      ui.assistantContext.addEventListener("keydown", (e) => {
+        if (e.key !== "Enter" && e.key !== " ") return;
+        const view = e.target.closest("[data-context-view]");
+        if (!view) return;
+        e.preventDefault();
+        showAssistantContextPreview(view.dataset.contextView);
+      });
+    }
+    if (ui.assistantContextPreview) {
+      ui.assistantContextPreview.addEventListener("click", (e) => {
+        if (e.target.closest("[data-context-close]")) hideAssistantContextPreview();
+      });
+    }
+    if (ui.approvalPending) {
+      ui.approvalPending.addEventListener("click", (e) => {
+        const btn = e.target.closest("[data-approval-action]");
+        if (!btn) return;
+        const id = btn.dataset.approvalId;
+        if (btn.dataset.approvalAction === "approve") approveProposal(id);
+        else if (btn.dataset.approvalAction === "reject") rejectProposal(id);
+        else if (btn.dataset.approvalAction === "copy") copyProposal(id);
+        else if (btn.dataset.approvalAction === "open") switchView("approvals");
+        else if (btn.dataset.approvalAction === "review") switchView("review");
+      });
+    }
+    if (ui.approvalHistory) {
+      ui.approvalHistory.addEventListener("click", (e) => {
+        const btn = e.target.closest("[data-approval-undo]");
+        if (!btn) return;
+        undoApproval(btn.dataset.approvalUndo);
+      });
+    }
+    if (ui.btnApprovalReview) ui.btnApprovalReview.addEventListener("click", () => switchView("review"));
 
     $("#btn-settings").addEventListener("click", openSettings);
     $("#btn-close-settings").addEventListener("click", closeSettings);
@@ -1277,12 +1480,12 @@
   // ═════════════ 视图切换 ═════════════
 
   function switchView(view) {
+    state.currentView = view;
     $$(".nav-item").forEach((b) => b.classList.toggle("active", b.dataset.view === view));
     $$(".view").forEach((v) => v.classList.toggle("hidden", v.id !== "view-" + view));
     if (ui.topbar) {
       ui.topbar.classList.toggle("home-mode", view === "home");
-      ui.topbar.classList.toggle("templates-mode", view === "templates");
-      ui.topbar.classList.toggle("compare-mode", view === "compare");
+      ui.topbar.classList.toggle("compact-mode", view !== "home");
     }
     if (ui.homeGreetingBlock) ui.homeGreetingBlock.classList.toggle("hidden", view !== "home");
     if (ui.homeReview) ui.homeReview.classList.toggle("hidden", view !== "home");
@@ -1301,9 +1504,11 @@
     if (view === "documents") renderDocuments();
     if (view === "templates") renderTemplates();
     if (view === "compare") renderCompareSources();
+    if (view === "assistant") renderAssistant();
+    if (view === "approvals") renderApprovals();
   }
 
-  // ═════════════ 案头 / 审查历史 ═════════════
+  // ═════════════ 工作台 / 审查历史 ═════════════
 
   function reviewTitle(text, contractType) {
     const lines = String(text || "")
@@ -1361,11 +1566,6 @@
     return "晚上好";
   }
 
-  function homeDateLine(date) {
-    const week = "日一二三四五六"[date.getDay()];
-    return `${date.getMonth() + 1} 月 ${date.getDate()} 日 周${week}`;
-  }
-
   function renderHome() {
     const items = state.history || [];
     const total = items.length;
@@ -1379,10 +1579,21 @@
     const last = items[0] ? formatHistoryDate(items[0].createdAt, true) : "尚无记录";
     const due = WB.Ledger.reminders(state.ledger || [], new Date());
     const overdue = due.filter((r) => r.days < 0).length;
+    const scores = items
+      .map((item) => Number(item.result && item.result.score))
+      .filter((score) => Number.isFinite(score));
+    const avgScore = scores.length
+      ? Math.round(scores.reduce((sum, score) => sum + score, 0) / scores.length)
+      : null;
 
-    if (ui.homeGreeting) ui.homeGreeting.textContent = greetingFor(new Date());
+    const now = new Date();
+    const todayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+    const todayCount = items.filter((item) => Number(item.createdAt) >= todayStart).length;
+    if (ui.homeGreeting) ui.homeGreeting.textContent = "每一份结论，都有据可循。";
     if (ui.homeSub) {
-      ui.homeSub.textContent = `${homeDateLine(new Date())} · ${due.length} 项待办 · 高风险 ${highContracts} 份`;
+      ui.homeSub.textContent = todayCount
+        ? `${greetingFor(now)}，今天有 ${todayCount} 项审查结果等待你的专业判断。`
+        : `${greetingFor(now)}，今天还没有审查结果等待你的专业判断，先审一份合同吧。`;
     }
 
     ui.homeStats.innerHTML = `
@@ -1395,6 +1606,11 @@
         <span>高风险合计</span>
         <div class="home-stat-value"><b>${high}</b><em>条</em></div>
         <p>涉及 ${highContracts} 份合同</p>
+      </div>
+      <div class="home-stat score">
+        <span>平均风险分</span>
+        <div class="home-stat-value"><b>${avgScore == null ? "—" : avgScore}</b><em>/100</em></div>
+        <p>${scores.length ? `基于 ${scores.length} 份 · 越低越稳` : "完成一次审查后生成"}</p>
       </div>
       <div class="home-stat">
         <span>30 天内待办</span>
@@ -1504,6 +1720,7 @@
     const q = state.historyQuery.trim().toLowerCase();
     const entries = q ? all.filter((entry) => ledgerSearchText(entry).indexOf(q) >= 0) : all;
     if (ui.homeLedgerAll) ui.homeLedgerAll.textContent = `查看全部 ${all.length} 份`;
+    if (ui.homeContractsHead) ui.homeContractsHead.classList.toggle("hidden", !entries.length);
     if (!entries.length) {
       const empty = q
         ? `<p>没有匹配「${esc(state.historyQuery)}」的合同</p>`
@@ -1515,27 +1732,27 @@
       .map((entry) => {
         const status = entry.status || "履行中";
         const risk = ledgerRisk(entry);
-        const range =
-          entry.startDate || entry.endDate
-            ? `${entry.startDate ? ledgerDisplayDate(entry.startDate) : "—"} – ${entry.endDate ? ledgerDisplayDate(entry.endDate) : "—"}`
-            : "";
+        const party = entry.counterparty ? maskedText(entry.counterparty) : "—";
+        const amount = formatLedgerAmount(entry.amount) || "—";
+        const end = entry.endDate ? ledgerDisplayDate(entry.endDate) : "—";
         const meta = [
-          entry.counterparty ? maskedText(entry.counterparty) : "",
-          formatLedgerAmount(entry.amount),
-          range,
-          attachmentCount(entry) ? `附件 ${attachmentCount(entry)}` : "",
+          entry.startDate ? `起 ${ledgerDisplayDate(entry.startDate)}` : "",
+          attachmentCount(entry) ? `材料 ${attachmentCount(entry)}` : "",
         ]
           .filter(Boolean)
           .join(" · ");
         return `<button class="home-contract-row ${risk.level}" type="button" data-home-ledger="${esc(entry.id)}">
-          <span class="home-contract-main">
-            <b class="home-contract-title">${esc(ledgerEntryTitle(entry))}</b>
-            <span class="home-contract-meta">${esc(meta || "还没有补充金额或日期")}</span>
+          <span class="home-contract-name">
+            <span class="home-contract-title-row">
+              <b class="home-contract-title">${esc(ledgerEntryTitle(entry))}</b>
+              <span class="ledger-status ${WB.Ledger.statusClass(status)}">${esc(status)}</span>
+            </span>
+            <span class="home-contract-meta">${esc(meta || "还没补充日期或材料")}</span>
           </span>
-          <span class="home-contract-side">
-            <span class="history-risk ${risk.level}">${esc(risk.text)}</span>
-            <span class="ledger-status ${WB.Ledger.statusClass(status)}">${esc(status)}</span>
-          </span>
+          <span class="home-contract-cell home-contract-party">${esc(party)}</span>
+          <span class="home-contract-cell home-contract-amount">${esc(amount)}</span>
+          <span class="home-contract-cell home-contract-end">${esc(end)}</span>
+          <span class="home-contract-cell home-contract-risk"><span class="history-risk ${risk.level}">${esc(risk.text)}</span></span>
         </button>`;
       })
       .join("");
@@ -1689,6 +1906,7 @@
       return;
     }
     state.history = (state.history || []).filter((r) => r.id !== id);
+    if (WB.clearReviewStatus) WB.clearReviewStatus(id).catch(() => {});
     renderHome();
     toast("已删除这条审查记录");
   }
@@ -1706,6 +1924,7 @@
     }
     state.history = [];
     state.historyQuery = "";
+    if (WB.clearAllReviewStatus) WB.clearAllReviewStatus().catch(() => {});
     if (ui.historySearch) ui.historySearch.value = "";
     if (ui.sidebarSearch) ui.sidebarSearch.value = "";
     if (ui.contractsSearch) ui.contractsSearch.value = "";
@@ -1760,7 +1979,7 @@
     const payText = nextPay
       ? `${payDays != null && payDays < 0 ? "最近付款" : "下次付款"} ${ledgerDisplayDate(nextPay.date)}${nextPay.amount ? " · " + formatLedgerAmount(nextPay.amount) : ""}`
       : "";
-    const files = attachmentCount(entry) ? `附件 ${attachmentCount(entry)}` : "";
+    const files = attachmentCount(entry) ? `材料 ${attachmentCount(entry)}` : "";
     const meta = [range, payText, files, entry.note].filter(Boolean).join(" · ");
     return `<article class="ledger-row status-${cls}" data-ledger-row="${esc(entry.id)}">
       <div class="ledger-cell ledger-cell-name">
@@ -1946,6 +2165,7 @@
     }
     const data = item || prefill || {};
     state.editingLedgerId = item ? item.id : null;
+    state.attachmentFilter = "all";
     closeSettings();
     ui.ledgerForm.reset();
     ui.ledgerFormTitle.textContent = item ? "编辑合同" : "新增合同";
@@ -1964,6 +2184,7 @@
     ui.ledgerEnd.value = data.endDate || "";
     ui.ledgerRenewal.value = data.renewalDate || "";
     renderPaymentRows(WB.Ledger.payments(data));
+    if (ui.attachmentFilter) ui.attachmentFilter.value = "all";
     renderAttachments(item ? item.id : "");
     ui.ledgerNote.value = data.note || "";
     ui.ledgerReviewId.value = data.reviewId || "";
@@ -2264,6 +2485,12 @@
     }
   }
 
+  function attachmentCategoryOptions(selected) {
+    return WB.Attachments.CATEGORIES
+      .map((item) => `<option value="${item.key}"${item.key === selected ? " selected" : ""}>${item.label}</option>`)
+      .join("");
+  }
+
   function attachmentRowHTML(item) {
     const ext = WB.Attachments.extension(item.name) || "file";
     const date = new Date(Number(item.createdAt) || Date.now());
@@ -2273,12 +2500,25 @@
       <span class="attachment-main">
         <b title="${esc(item.name)}">${esc(item.name)}</b>
         <em>${esc(WB.Attachments.formatSize(item.size))} · ${esc(day)}</em>
+        <span class="attachment-meta">
+          <select class="attachment-category" data-attachment-category="${esc(item.id)}" aria-label="材料分类">
+            ${attachmentCategoryOptions(item.category)}
+          </select>
+          <input class="attachment-note" data-attachment-note="${esc(item.id)}" type="text" maxlength="200" value="${esc(item.note || "")}" placeholder="版本 / 说明（可选）" aria-label="材料版本或说明">
+        </span>
       </span>
       <span class="attachment-actions">
-        <button type="button" data-download-attachment="${esc(item.id)}" title="下载附件" aria-label="下载附件">${iconSvg("export")}</button>
-        <button type="button" data-delete-attachment="${esc(item.id)}" title="删除附件" aria-label="删除附件">${iconSvg("trash")}</button>
+        <button type="button" data-download-attachment="${esc(item.id)}" title="下载材料" aria-label="下载材料">${iconSvg("export")}</button>
+        <button type="button" data-delete-attachment="${esc(item.id)}" title="删除材料" aria-label="删除材料">${iconSvg("trash")}</button>
       </span>
     </div>`;
+  }
+
+  function populateAttachmentFilter() {
+    if (!ui.attachmentFilter || ui.attachmentFilter.options.length) return;
+    ui.attachmentFilter.innerHTML = '<option value="all">全部材料</option>' +
+      WB.Attachments.CATEGORIES.map((item) => `<option value="${item.key}">${item.label}</option>`).join("");
+    ui.attachmentFilter.value = state.attachmentFilter || "all";
   }
 
   async function renderAttachments(entryId) {
@@ -2286,20 +2526,30 @@
     const canEdit = !!entryId;
     if (ui.btnAddAttachment) ui.btnAddAttachment.disabled = !canEdit;
     if (!canEdit) {
-      ui.ledgerAttachments.innerHTML = '<p class="attachment-empty">保存合同后可以添加附件。</p>';
+      ui.ledgerAttachments.innerHTML = '<p class="attachment-empty">保存合同后可以添加材料。</p>';
+      if (ui.attachmentSummary) ui.attachmentSummary.textContent = "";
       return;
     }
+    populateAttachmentFilter();
     let items = [];
     try {
       items = await WB.Attachments.list(entryId);
     } catch (e) {
-      ui.ledgerAttachments.innerHTML = '<p class="attachment-empty">当前浏览器无法使用附件存储。</p>';
+      ui.ledgerAttachments.innerHTML = '<p class="attachment-empty">当前浏览器无法使用材料存储。</p>';
       return;
     }
     if (state.editingLedgerId !== entryId) return;
-    ui.ledgerAttachments.innerHTML = items.length
-      ? items.map(attachmentRowHTML).join("")
-      : '<p class="attachment-empty">还没有附件。可添加合同原件、补充协议、往来记录。</p>';
+    const filter = state.attachmentFilter || "all";
+    const visible = filter === "all" ? items : items.filter((item) => item.category === filter);
+    if (ui.attachmentSummary) {
+      const label = filter === "all" ? "" : WB.Attachments.categoryLabel(filter);
+      ui.attachmentSummary.textContent = items.length
+        ? `${items.length} 份材料${label ? ` · ${label} · 显示 ${visible.length} 份` : ""}`
+        : "还没有材料";
+    }
+    ui.ledgerAttachments.innerHTML = visible.length
+      ? visible.map(attachmentRowHTML).join("")
+      : `<p class="attachment-empty">${items.length ? "这个分类下还没有材料。" : "还没有材料。可添加合同原件、补充协议、履约证据、付款凭证等。"}</p>`;
   }
 
   async function handleAttachmentFiles() {
@@ -2312,7 +2562,7 @@
       const items = await WB.Attachments.list(entryId);
       used = items.reduce((sum, item) => sum + (Number(item.size) || 0), 0);
     } catch (e) {
-      toast("当前浏览器无法使用附件存储", "error");
+      toast("当前浏览器无法使用材料存储", "error");
       return;
     }
     let added = 0;
@@ -2337,7 +2587,7 @@
     renderLedger();
     renderHome();
     if (error) toast(error, "error");
-    else if (added) toast(`已添加 ${added} 个附件`);
+    else if (added) toast(`已添加 ${added} 份材料`);
   }
 
   async function downloadAttachment(id) {
@@ -2348,37 +2598,49 @@
       const meta = items.find((item) => item.id === id);
       const blob = await WB.Attachments.getBlob(id);
       if (!blob) {
-        toast("附件文件不存在，可能已被清理", "error");
+        toast("材料文件不存在，可能已被清理", "error");
         return;
       }
       const url = URL.createObjectURL(blob);
       const a = document.createElement("a");
       a.href = url;
-      a.download = (meta && meta.name) || "附件";
+      a.download = (meta && meta.name) || "材料";
       document.body.appendChild(a);
       a.click();
       a.remove();
       setTimeout(() => URL.revokeObjectURL(url), 10000);
     } catch (e) {
-      toast("附件下载失败", "error");
+      toast("材料下载失败", "error");
+    }
+  }
+
+  async function updateAttachmentMeta(id, patch) {
+    const entryId = state.editingLedgerId;
+    if (!entryId || !id) return;
+    try {
+      await WB.Attachments.update(id, patch);
+      await renderAttachments(entryId);
+    } catch (e) {
+      toast("材料信息保存失败，请重试", "error");
+      await renderAttachments(entryId);
     }
   }
 
   async function deleteAttachment(id) {
     const entryId = state.editingLedgerId;
     if (!entryId) return;
-    if (!window.confirm("删除这个附件？删除后无法恢复。")) return;
+    if (!window.confirm("删除这个材料？删除后无法恢复。")) return;
     try {
       await WB.Attachments.remove(id);
     } catch (e) {
-      toast("附件删除失败，请重试", "error");
+      toast("材料删除失败，请重试", "error");
       return;
     }
     await renderAttachments(entryId);
     await refreshAttachmentCounts();
     renderLedger();
     renderHome();
-    toast("附件已删除");
+    toast("材料已删除");
   }
 
   function exportLedgerCsv() {
@@ -3274,7 +3536,7 @@
     setType(meta.contractType, false);
     ui.typeHint.textContent = "";
     ui.input.focus();
-    toast("已带入审查台，确认视角后点「开始审查」");
+    toast("已带入合同审查，确认视角后点「开始审查」");
   }
 
   // ═════════════ 合同版本对比（V3）════════════
@@ -3621,8 +3883,6 @@
       state.running = false;
       state.lastContractText = text;
       state.lastResult = result;
-      showResult(result, text);
-
       const savedAt = Date.now();
       const record = {
         id: "rv_" + savedAt,
@@ -3634,6 +3894,8 @@
         result,
       };
       state.lastReviewId = record.id;
+      showResult(result, text);
+
       await WB.saveCurrent({
         contractText: text,
         contractType,
@@ -3699,6 +3961,9 @@
     clearOcrPending();
     state.lastResult = result;
     state.lastContractText = contractText;
+    state.reviewStatus = {};
+    state.reviewStatusFilter = "all";
+    if (ui.riskStatusFilter) ui.riskStatusFilter.value = "all";
     state.docSource = "current";
     state.docSourceFilled = false;
     if (ui.docDraft) setDocDraft("");
@@ -3710,6 +3975,7 @@
       ? result.contractType
       : state.settings.contractType;
     ui.typeSelect.value = resultType;
+    if (ui.reviewType) ui.reviewType.value = resultType;
     state.settings.contractType = resultType;
     state.settings.stance = result.stance || "neutral";
     populateStances(resultType);
@@ -3725,40 +3991,222 @@
     ui.contractView.innerHTML = WB.highlightContract(contractText, result.findings || []);
     ui.reportView.innerHTML = result.reportHtml || "";
     ui.riskCount.textContent = `${(result.findings || []).length} 条风险`;
+    renderQualityCard(result);
     renderRiskList(result);
     renderPipeline(ui.pipelineResult, { 1: "done", 2: "done", 3: "done", 4: "done", 5: "done" });
     activateTab("list");
+    state.reviewStatusToken += 1;
+    loadReviewStatusForCurrent(result, state.reviewStatusToken);
+  }
+
+  async function loadReviewStatusForCurrent(result, token) {
+    if (!WB.getReviewStatus) return;
+    try {
+      const map = await WB.getReviewStatus(state.lastReviewId || "current");
+      if (state.lastResult !== result || state.reviewStatusToken !== token) return;
+      state.reviewStatus = map || {};
+      renderRiskList(result);
+      renderQualityCard(result);
+    } catch (e) {
+      if (state.lastResult !== result || state.reviewStatusToken !== token) return;
+      // 状态读取失败时保留全待复核，不阻塞结果展示。
+      state.reviewStatus = {};
+    }
+  }
+
+  function renderQualityCard(result) {
+    if (!ui.reviewQuality) return;
+    if (!WB.Quality) {
+      ui.reviewQuality.classList.add("hidden");
+      return;
+    }
+    const q = WB.Quality.summary(result);
+    const reviewCounts = WB.Review.counts(result.findings || [], state.reviewStatus);
+    const facts = [
+      ["规则命中", q.facts.rules],
+      ["法规片段", q.facts.regs],
+      ["校验提示", q.facts.checks],
+      ["人工复核", `${reviewCounts.done}/${reviewCounts.total}`],
+      ["总耗时", q.facts.time],
+    ];
+    ui.reviewQuality.innerHTML = `
+      <span class="quality-status ${q.tone}"><i></i>${esc(q.status)}</span>
+      <span class="quality-note">${esc(q.note)}</span>
+      <span class="quality-facts">${facts.map(([label, value]) => `<span>${esc(label)} <b>${esc(String(value))}</b></span>`).join("")}</span>
+      <button id="btn-trace" class="quality-trace-btn" type="button">审查轨迹 <span aria-hidden="true">→</span></button>`;
+    ui.reviewQuality.classList.remove("hidden");
+  }
+
+  function traceStepHtml(step, maxMs) {
+    const pct = step.ms == null || !maxMs ? 0 : Math.max(3, Math.round((step.ms / maxMs) * 100));
+    return `<li class="trace-step">
+      <span class="trace-dot${step.ms == null ? " muted" : ""}" aria-hidden="true"></span>
+      <span class="trace-step-main">
+        <b>${esc(step.label)}</b>
+        <em>${esc(step.detail)}</em>
+        <span class="trace-bar-wrap" aria-hidden="true"><span class="trace-bar" style="width:${pct}%"></span></span>
+      </span>
+      <span class="trace-time">${esc(step.ms == null ? "—" : WB.Quality.duration(step.ms))}</span>
+    </li>`;
+  }
+
+  function renderTrace(result) {
+    const q = WB.Quality.summary(result);
+    const maxMs = Math.max.apply(null, q.steps.map((step) => (step.ms == null ? 0 : step.ms)).concat([1]));
+    const summary = [
+      ["总耗时", q.facts.time],
+      ["条款", (result.clauses || []).length],
+      ["规则命中", q.facts.rules],
+      ["风险", (result.findings || []).length],
+    ];
+    const summaryHtml = `<div class="trace-summary">${summary
+      .map(([label, value]) => `<div><span>${esc(label)}</span><b>${esc(String(value))}</b></div>`)
+      .join("")}</div>`;
+
+    const stepsHtml = q.steps.map((step) => traceStepHtml(step, maxMs)).join("");
+    const noTrace = q.hasTrace
+      ? ""
+      : '<p class="trace-more">本次结果来自旧版本，没有记录分步耗时；其余信息仍可核对。</p>';
+
+    const reviewCounts = WB.Review.counts(result.findings || [], state.reviewStatus);
+    const visibleIssues = q.issues.slice(0, 8);
+    const issuesHtml = visibleIssues.length
+      ? `<div class="trace-issues">${visibleIssues
+          .map((item) => {
+            const severity = item.severity === "error" ? "异常" : item.severity === "warning" ? "提醒" : "";
+            return `<div class="trace-issue${item.severity === "error" ? " error" : ""}">
+              <div class="trace-issue-head"><span>${esc(item.source)}</span><em>${esc(item.type)}</em>${severity ? `<em>${esc(severity)}</em>` : ""}</div>
+              <p>${esc(item.text || "未提供说明")}</p>
+              ${item.suggestion ? `<span class="trace-issue-fix">建议：${esc(item.suggestion)}</span>` : ""}
+            </div>`;
+          })
+          .join("")}${q.issues.length > visibleIssues.length ? `<p class="trace-more">还有 ${q.issues.length - visibleIssues.length} 项未展开。</p>` : ""}</div>`
+      : '<p class="trace-ok">模型复核与本地校验均无异常。</p>';
+
+    const rulesHtml = q.rules.length
+      ? `<div id="trace-rules-list" class="trace-rules">${q.rules
+          .map((rule, index) => `<span class="trace-rule ${LEVEL_CLS[rule.level] || ""}${index >= 12 ? " extra" : ""}" title="${esc(rule.basis)}">${esc(rule.name)}</span>`)
+          .join("")}</div>`
+      : '<p class="trace-ok">本次没有命中规则。</p>';
+    const rulesToggleHtml = q.rules.length > 12
+      ? `<button id="btn-trace-rules-more" class="trace-more-btn" type="button" aria-expanded="false" aria-controls="trace-rules-list" data-count="${q.rules.length - 12}"><span class="trace-more-label">展开剩余 ${q.rules.length - 12} 条规则</span><span class="trace-more-chevron" aria-hidden="true"></span></button>`
+      : "";
+
+    return `${summaryHtml}${noTrace}
+      <div class="trace-section">
+        <h3 class="trace-section-title">执行阶段</h3>
+        <ol class="trace-steps">${stepsHtml}</ol>
+      </div>
+      <div class="trace-section">
+        <h3 class="trace-section-title">质量复核</h3>
+        <p class="trace-quality-line"><span class="quality-status ${q.tone}"><i></i>${esc(q.status)}</span><span>${esc(q.note)}</span></p>
+        <p class="trace-review-line">人工复核：已处理 ${reviewCounts.done}/${reviewCounts.total} · 已确认 ${reviewCounts.confirmed} · 已修改 ${reviewCounts.revised} · 忽略 ${reviewCounts.ignored} · 待复核 ${reviewCounts.pending}</p>
+        ${issuesHtml}
+      </div>
+      <div class="trace-section">
+        <div class="trace-section-head">
+          <h3 class="trace-section-title">规则命中</h3>
+          ${rulesToggleHtml}
+        </div>
+        ${rulesHtml}
+      </div>`;
+  }
+
+  function openTrace() {
+    const result = state.lastResult;
+    if (!result || !ui.traceDrawer || !WB.Quality) return;
+    const q = WB.Quality.summary(result);
+    if (ui.traceSub) {
+      ui.traceSub.textContent = [result.contractType, result.stanceLabel, q.status, result.dateText]
+        .filter(Boolean)
+        .join(" · ");
+    }
+    if (ui.traceBody) ui.traceBody.innerHTML = renderTrace(result);
+    ui.traceDrawer.classList.remove("hidden");
+    if (ui.traceBackdrop) ui.traceBackdrop.classList.remove("hidden");
+  }
+
+  function closeTrace() {
+    if (ui.traceDrawer) ui.traceDrawer.classList.add("hidden");
+    if (ui.traceBackdrop) ui.traceBackdrop.classList.add("hidden");
+  }
+
+  function riskStatusOptions(selected) {
+    return WB.Review.STATUSES
+      .map((item) => `<option value="${item.key}"${item.key === selected ? " selected" : ""}>${item.label}</option>`)
+      .join("");
   }
 
   function renderRiskList(result) {
-    const findings = (result.findings || []).map((f, i) =>
-      Object.assign({}, f, { level: f.level || WB.deriveLevel(f), _idx: i })
-    );
+    const findings = (result.findings || []).map((f, i) => {
+      const key = WB.Review.findingKey(f);
+      return Object.assign({}, f, {
+        level: f.level || WB.deriveLevel(f),
+        _idx: i,
+        _key: key,
+        _status: WB.Review.normalizeStatus(state.reviewStatus[key]),
+      });
+    });
+    const counts = WB.Review.counts(findings, state.reviewStatus);
+    if (ui.riskReviewSummary) ui.riskReviewSummary.textContent = WB.Review.summaryText(counts);
     if (!findings.length) {
-      ui.riskList.innerHTML = '<p class="empty-line">未发现明显风险。仍建议逐条核对合同原文与附件。</p>';
+      ui.riskList.innerHTML = '<p class="empty-line">未发现明显风险。仍建议逐条核对合同原文与材料。</p>';
+      return;
+    }
+    const filtered = state.reviewStatusFilter === "all"
+      ? findings
+      : findings.filter((f) => f._status === state.reviewStatusFilter);
+    if (!filtered.length) {
+      ui.riskList.innerHTML = '<p class="empty-line">当前筛选状态下没有风险条目。</p>';
       return;
     }
 
     let html = "";
     ["高", "中", "低"].forEach((level) => {
-      const list = findings
+      const list = filtered
         .filter((f) => f.level === level)
         .sort((a, b) => Math.max(b.fairness, b.clarity, b.exposure) - Math.max(a.fairness, a.clarity, a.exposure));
       if (!list.length) return;
       html += `<div class="risk-group-title"><span class="risk-mark ${LEVEL_MARK[level]}"></span>${level}风险 · ${list.length}</div>`;
       list.forEach((f) => {
-        html += `<button class="risk-item ${LEVEL_CLS[level]}" type="button" data-idx="${f._idx}">
+        html += `<div class="risk-item ${LEVEL_CLS[level]}" role="button" tabindex="0" data-idx="${f._idx}">
           <div class="risk-item-head">
             <span class="risk-mark ${LEVEL_MARK[level]}"></span>
             <span class="risk-item-name">${esc(f.rule_name || f.rule_id)}</span>
+            <select class="risk-status-select ${f._status}" data-risk-status="${esc(f._key)}" aria-label="人工复核状态">
+              ${riskStatusOptions(f._status)}
+            </select>
           </div>
           <p class="risk-item-text">${esc((f.clause_text || "").slice(0, 90))}</p>
           <div class="risk-item-basis">${esc(f.basis || "")}</div>
-        </button>`;
+        </div>`;
       });
     });
 
     ui.riskList.innerHTML = html || '<p class="empty-line">未发现明显风险。</p>';
+  }
+
+  async function setRiskReviewStatus(key, status) {
+    if (!state.lastResult || !key) return;
+    const result = state.lastResult;
+    state.reviewStatusToken += 1;
+    const previous = state.reviewStatus[key] || "pending";
+    state.reviewStatus = Object.assign({}, state.reviewStatus, { [key]: status });
+    renderRiskList(result);
+    renderQualityCard(result);
+    try {
+      const saved = await WB.setReviewStatus(state.lastReviewId || "current", key, status);
+      if (state.lastResult !== result) return;
+      state.reviewStatus = saved || {};
+      renderRiskList(result);
+      renderQualityCard(result);
+    } catch (e) {
+      if (state.lastResult !== result) return;
+      state.reviewStatus = Object.assign({}, state.reviewStatus, { [key]: previous });
+      renderRiskList(result);
+      renderQualityCard(result);
+      toast("复核状态保存失败", "error");
+    }
   }
 
   function clearBeam() {
@@ -3851,6 +4299,7 @@
       b.setAttribute("aria-selected", on ? "true" : "false");
     });
     ui.riskList.classList.toggle("hidden", tab !== "list");
+    if (ui.riskReviewBar) ui.riskReviewBar.classList.toggle("hidden", tab !== "list");
     ui.reportView.classList.toggle("hidden", tab !== "report");
   }
 
@@ -4059,6 +4508,7 @@
     const current = ui.typeSelect.value;
     if (best && bestScore >= 3 && best !== current) {
       ui.typeSelect.value = best;
+      if (ui.reviewType) ui.reviewType.value = best;
       state.settings.contractType = best;
       populateStances(best);
       showTypeHint(`检测到像「${best}」，已切换`);
@@ -4082,6 +4532,1038 @@
     showTypeHint(`已载入示例：${sample.name}`);
     resetFileStatus();
     ui.input.focus();
+  }
+
+  // ═════════════ AI 助手（V3.4） ═════════════
+
+  function renderAssistantTemplates() {
+    if (!ui.assistantTemplates) return;
+    const list = WB.Assistant ? WB.Assistant.TEMPLATES : [];
+    ui.assistantTemplates.innerHTML = list.map((item) => {
+      const active = state.assistantTemplate === item.key ? " active" : "";
+      return `<button class="assistant-template${active}" data-assistant-template="${esc(item.key)}" type="button">` +
+        `<b>${esc(item.label)}</b><span>${esc(item.desc)}</span>` +
+        (item.write ? '<em>需审批</em>' : "") +
+        `</button>`;
+    }).join("");
+  }
+
+  function selectAssistantTemplate(key) {
+    const tpl = WB.Assistant ? WB.Assistant.templateByKey(key) : null;
+    if (!tpl) return;
+    state.assistantTemplate = tpl.key;
+    (tpl.modules || []).forEach((key) => { delete state.assistantExcluded[key]; });
+    if (ui.assistantQuestion) ui.assistantQuestion.value = tpl.question;
+    setAssistantWriteMode(Boolean(tpl.write));
+    renderAssistantTemplates();
+    setAssistantStatus(tpl.write ? "修改提案模式：生成后会先进入审批中心，不会直接写入。" : "");
+    if (ui.assistantQuestion) ui.assistantQuestion.focus();
+  }
+
+  function setAssistantWriteMode(on) {
+    state.assistantWriteMode = Boolean(on);
+    updateAssistantModeUI();
+  }
+
+  function assistantWriteTarget() {
+    const currentText = ui.docDraft ? ui.docDraft.value.trim() : "";
+    if (currentText && state.docSource) {
+      const record = currentDocRecord(currentText);
+      const data = state.docData || {};
+      const label = `${data.title || record.contractTitle || "未命名合同"} · ${WB.docTypeMeta(record.docType).label}`;
+      return { record: record, label: label };
+    }
+    const latest = (state.savedDocs || [])[0];
+    if (latest) {
+      return {
+        record: latest,
+        label: `${latest.contractTitle || "未命名合同"} · ${WB.docTypeMeta(latest.docType).label}`,
+      };
+    }
+    return null;
+  }
+
+  function updateAssistantModeUI() {
+    if (!ui.assistantAllowWrite) return;
+    const allow = state.settings && state.settings.allowAiWrite === true;
+    ui.assistantAllowWrite.checked = allow;
+    const write = state.assistantWriteMode;
+    if (ui.assistantWriteChip) ui.assistantWriteChip.classList.toggle("hidden", !write);
+    if (ui.btnAssistantAsk) {
+      ui.btnAssistantAsk.textContent = write ? "生成修改提案" : "生成回答";
+      let disabled = false;
+      if (write && !allow) disabled = true;
+      if (write && !assistantWriteTarget()) disabled = true;
+      ui.btnAssistantAsk.disabled = disabled || state.assistantBusy;
+    }
+    if (!write) {
+      updateAssistantActions();
+      return;
+    }
+    const target = assistantWriteTarget();
+    if (ui.assistantWriteTarget) {
+      ui.assistantWriteTarget.textContent = !allow
+        ? "先打开右侧「允许 AI 修改」"
+        : target
+          ? "目标：" + target.label
+          : "当前没有可修改的文书草稿";
+    }
+    updateAssistantActions();
+  }
+
+  function toggleAllowAiWrite() {
+    const allow = Boolean(ui.assistantAllowWrite && ui.assistantAllowWrite.checked);
+    state.settings.allowAiWrite = allow;
+    WB.saveSettings(state.settings).catch(() => {});
+    if (!allow && state.assistantWriteMode) {
+      state.assistantWriteMode = false;
+      setAssistantStatus("已关闭写入模式；AI 仍然可以回答和写草稿，但不能生成修改提案。");
+    } else if (allow) {
+      setAssistantStatus("已允许生成修改提案；每次写入仍需在审批中心逐次授权。");
+    } else {
+      setAssistantStatus("已关闭 AI 修改；助手恢复只读。");
+    }
+    updateAssistantModeUI();
+    toast(allow ? "已允许 AI 生成修改提案（仍需逐次审批）" : "已关闭 AI 修改");
+  }
+
+  function updateAssistantFulltextNote() {
+    if (!ui.assistantFulltextNote) return;
+    if (!state.lastResult || !state.lastContractText) {
+      ui.assistantFulltextNote.textContent = "先审查一份合同，才能带入全文。";
+      return;
+    }
+    ui.assistantFulltextNote.textContent = state.assistantFulltext
+      ? `本次将发送 ${state.lastContractText.length} 字（发送前按设置脱敏）`
+      : "默认只发审查摘要；勾选后才发送合同全文。";
+  }
+
+  function assistantAvailability() {
+    return {
+      review: Boolean(state.lastResult),
+      ledger: (state.ledger || []).length > 0,
+      docs: (state.savedDocs || []).length > 0 || Boolean(ui.docDraft && ui.docDraft.value.trim()),
+      rules: Array.isArray(WB.RULES) && WB.RULES.length > 0,
+      law: typeof WB.searchLaw === "function",
+      compare: Boolean(state.compareResult),
+      history: (state.history || []).length > 0,
+    };
+  }
+
+  function contextText(key, label, text, extra) {
+    return Object.assign({ key: key, label: label, text: String(text || ""), chars: String(text || "").length }, extra || {});
+  }
+
+  function collectReviewContext() {
+    const result = state.lastResult;
+    if (!result) return null;
+    const counts = result.counts || {};
+    const findings = (result.findings || []).slice().sort((a, b) => {
+      const la = a.level || WB.deriveLevel(a);
+      const lb = b.level || WB.deriveLevel(b);
+      return (LEVEL_RANK[lb] || 0) - (LEVEL_RANK[la] || 0) || (Number(a.clause_index) || 0) - (Number(b.clause_index) || 0);
+    });
+    const lines = [
+      "合同类型：" + (result.contractType || ui.typeSelect.value || "未标注"),
+      "审查视角：" + (result.stanceLabel || "中立（双方）"),
+      "综合评分：" + (result.score != null ? result.score : "—") + "/100",
+      "风险数量：高 " + (counts.high || 0) + " · 中 " + (counts.mid || 0) + " · 低 " + (counts.low || 0),
+      "整体摘要：" + (result.summary || "（审查结果没有摘要）"),
+    ];
+    if (WB.Review && state.lastReviewId) {
+      try {
+        const rc = WB.Review.counts(findings, state.reviewStatus || {});
+        lines.push("人工复核：已处理 " + rc.done + "/" + rc.total + " · 待复核 " + rc.pending);
+      } catch (e) { /* 复核状态缺失不影响上下文 */ }
+    }
+    lines.push("", "主要风险（最多 5 条）：");
+    if (!findings.length) {
+      lines.push("本次审查没有发现中高风险条款。");
+    } else {
+      findings.slice(0, 5).forEach((f, i) => {
+        const level = f.level || WB.deriveLevel(f);
+        const clause = Number(f.clause_index) > 0 ? "第 " + f.clause_index + " 条" : "缺失条款";
+        lines.push(`${i + 1}. [${level}] ${clause} · ${f.rule_name || f.rule_id || "风险"}`);
+        if (f.risk_reason) lines.push("   风险：" + String(f.risk_reason).slice(0, 280));
+        if (f.basis) lines.push("   依据：" + String(f.basis).slice(0, 160));
+        if (f.suggestion) lines.push("   建议：" + String(f.suggestion).slice(0, 220));
+      });
+    }
+    if (state.assistantFulltext && state.lastContractText) {
+      lines.push("", "【合同全文】", state.lastContractText);
+    }
+    return contextText(
+      "review",
+      state.assistantFulltext ? "当前审查（含全文）" : "当前审查",
+      lines.join("\n"),
+      state.assistantFulltext ? { limit: 54000 } : null
+    );
+  }
+
+  function collectLedgerContext() {
+    const entries = state.ledger || [];
+    if (!entries.length) return null;
+    const lines = [`共 ${entries.length} 份合同，以下列出最近 ${Math.min(20, entries.length)} 份：`];
+    entries.slice(0, 20).forEach((entry) => {
+      let next = null;
+      try { next = WB.Ledger.nextPayment(entry, new Date()); } catch (e) { next = null; }
+      const parts = [
+        entry.title || "未命名合同",
+        "对方 " + (entry.counterparty || "未填"),
+        "金额 " + formatLedgerAmount(entry.amount),
+        "到期 " + (entry.endDate || "未填"),
+        "状态 " + (entry.status || "未填"),
+      ];
+      if (next && next.date) parts.push("下次付款 " + next.date + (next.amount ? " " + next.amount : ""));
+      lines.push("- " + parts.join("｜"));
+    });
+    return contextText("ledger", "合同台账", lines.join("\n"));
+  }
+
+  function collectDocsContext() {
+    const saved = state.savedDocs || [];
+    const current = ui.docDraft ? ui.docDraft.value.trim() : "";
+    if (!saved.length && !current) return null;
+    const lines = [];
+    if (saved.length) {
+      lines.push(`已保存草稿 ${saved.length} 份：`);
+      saved.slice(0, 10).forEach((item) => {
+        lines.push(`- ${item.contractTitle || "未命名合同"} · ${WB.docTypeMeta(item.docType).label} · ${String(item.content || "").length} 字`);
+      });
+    }
+    if (current) {
+      lines.push("", "【当前草稿正文】");
+      lines.push(current.slice(0, 3000));
+      if (current.length > 3000) lines.push("……（当前草稿超过 3000 字，以上为前 3000 字）");
+    }
+    return contextText("docs", "文书草稿", lines.join("\n"));
+  }
+
+  function collectRulesContext(question) {
+    const rules = Array.isArray(WB.RULES) ? WB.RULES.filter((r) => r.enabled !== false) : [];
+    if (!rules.length) return null;
+    const q = String(question || "");
+    const hit = rules.filter((r) => {
+      if (!q) return false;
+      if (r.name && q.indexOf(r.name) >= 0) return true;
+      if (r.basis && q.indexOf(r.basis) >= 0) return true;
+      return (r.keywords || []).some((k) => k && q.indexOf(k) >= 0);
+    });
+    const list = (hit.length ? hit : rules).slice(0, 20);
+    const lines = [`已启用规则 ${rules.length} 条，以下 ${list.length} 条与本次问题相关或常用：`];
+    list.forEach((r) => {
+      lines.push(`- ${r.name}（${r.level || "中"}风险，依据 ${r.basis || "未填"}）`);
+      if (r.condition) lines.push("  判定：" + String(r.condition).slice(0, 160));
+    });
+    return contextText("rules", "审查规则", lines.join("\n"));
+  }
+
+  function collectLawContext(question) {
+    if (typeof WB.searchLaw !== "function") return null;
+    let hits = [];
+    try { hits = WB.searchLaw(question || "", "全部").slice(0, 5); }
+    catch (e) { hits = []; }
+    if (!hits.length) return contextText("law", "法条速查", "本地法条库没有命中与本次问题直接相关的卡片。");
+    const lines = ["本地法条 / 判例 / 政策卡片命中："];
+    hits.forEach((hit) => {
+      const doc = hit.doc || {};
+      lines.push(`- ${doc.title || "未命名"}（${doc.category || "法条"}）`);
+      lines.push("  " + String(doc.text || "").replace(/\s+/g, " ").slice(0, 260));
+    });
+    return contextText("law", "法条速查", lines.join("\n"));
+  }
+
+  function collectCompareContext() {
+    const result = state.compareResult;
+    if (!result) return null;
+    const summary = result.summary || {};
+    const lines = [
+      `旧版：${result.oldTitle || "未命名"}｜新版：${result.newTitle || "未命名"}`,
+      `差异：未变 ${summary.same || 0} · 修改 ${summary.modified || 0} · 新增 ${summary.added || 0} · 删除 ${summary.removed || 0}`,
+    ];
+    const changed = (result.rows || []).filter((row) => row.type !== "same").slice(0, 8);
+    if (changed.length) {
+      lines.push("", "变化条款：");
+      changed.forEach((row) => {
+        const label = row.type === "modified" ? "修改" : row.type === "added" ? "新增" : "删除";
+        const title = row.newTitle || row.oldTitle || "未命名条款";
+        lines.push(`- [${label}] ${title}`);
+        if (row.newText) lines.push("  新版：" + String(row.newText).replace(/\s+/g, " ").slice(0, 200));
+        if (row.oldText) lines.push("  旧版：" + String(row.oldText).replace(/\s+/g, " ").slice(0, 200));
+      });
+    }
+    return contextText("compare", "版本对比", lines.join("\n"));
+  }
+
+  function collectHistoryContext() {
+    const history = (state.history || []).slice(0, 5);
+    if (!history.length) return null;
+    const lines = ["最近审查记录："];
+    history.forEach((item) => {
+      const result = item.result || {};
+      const counts = result.counts || {};
+      lines.push(`- ${item.title || "未命名合同"} · ${item.contractType || "未标注"} · ${formatHistoryDate(item.createdAt, true)} · 评分 ${result.score != null ? result.score : "—"}`);
+      lines.push(`  高风险 ${counts.high || 0} · 中风险 ${counts.mid || 0}`);
+    });
+    return contextText("history", "审查历史", lines.join("\n"));
+  }
+
+  function collectIndexContext() {
+    let lawCount = 0;
+    try { lawCount = typeof WB.lawDocs === "function" ? WB.lawDocs().length : 0; } catch (e) { lawCount = 0; }
+    const lines = [
+      "工作台当前资料：",
+      `- 审查历史 ${(state.history || []).length} 条`,
+      `- 合同台账 ${(state.ledger || []).length} 份`,
+      `- 文书草稿 ${(state.savedDocs || []).length} 份`,
+      `- 审查规则 ${Array.isArray(WB.RULES) ? WB.RULES.length : 0} 条`,
+      `- 本地法条 / 判例 / 政策卡 ${lawCount} 张`,
+    ];
+    return contextText("index", "工作台索引", lines.join("\n"));
+  }
+
+  function collectAssistantContexts(keys, question) {
+    const collectors = {
+      review: collectReviewContext,
+      ledger: collectLedgerContext,
+      docs: collectDocsContext,
+      rules: () => collectRulesContext(question),
+      law: () => collectLawContext(question),
+      compare: collectCompareContext,
+      history: collectHistoryContext,
+    };
+    const list = [];
+    (keys || []).forEach((key) => {
+      if (!collectors[key]) return;
+      try {
+        const item = collectors[key]();
+        if (item && item.text) list.push(item);
+      } catch (e) { /* 单个模块读取失败不影响其他模块 */ }
+    });
+    if (!list.length) list.push(collectIndexContext());
+    state.assistantContextKeys = list.map((item) => item.key);
+    state.assistantContexts = list;
+    renderAssistantContext(list);
+    return list;
+  }
+
+  function hideAssistantContextPreview() {
+    if (!ui.assistantContextPreview) return;
+    ui.assistantContextPreview.classList.add("hidden");
+    ui.assistantContextPreview.innerHTML = "";
+  }
+
+  function showAssistantContextPreview(key) {
+    if (!ui.assistantContextPreview) return;
+    const item = (state.assistantContexts || []).find((entry) => entry.key === key);
+    if (!item) return;
+    const text = String(item.text || "");
+    const preview = text.slice(0, 8000);
+    ui.assistantContextPreview.innerHTML =
+      `<div class="assistant-context-preview-head">` +
+        `<div><b>${esc(item.label)}</b><span>${item.chars} 字 · 只在本机展示，发送前按设置脱敏</span></div>` +
+        `<button class="approval-link-btn" data-context-close type="button">收起</button>` +
+      `</div>` +
+      `<pre>${esc(preview)}${text.length > preview.length ? "\n……（预览已截断）" : ""}</pre>`;
+    ui.assistantContextPreview.classList.remove("hidden");
+  }
+
+  function renderAssistantContext(list) {
+    hideAssistantContextPreview();
+    if (!ui.assistantContext) return;
+    const items = Array.isArray(list) ? list : [];
+    if (!items.length) {
+      ui.assistantContext.innerHTML = '<span class="assistant-context-empty">还没有读取资料</span>';
+      return;
+    }
+    ui.assistantContext.innerHTML = items.map((item) =>
+      `<span class="assistant-chip" data-context-view="${esc(item.key)}" role="button" tabindex="0" title="查看读取内容">` +
+      `${esc(item.label)}<i>${item.chars} 字</i>` +
+      `<button class="assistant-chip-x" data-context-remove="${esc(item.key)}" type="button" aria-label="移除${esc(item.label)}">×</button></span>`
+    ).join("");
+  }
+
+  function renderAssistantThread() {
+    if (!ui.assistantThread) return;
+    const thread = state.assistantThread || [];
+    const has = thread.length > 0;
+    if (ui.assistantEmpty) ui.assistantEmpty.classList.toggle("hidden", has);
+    ui.assistantThread.innerHTML = thread.map((turn) => {
+      if (turn.role === "user") {
+        return `<div class="assistant-turn assistant-user"><div class="assistant-bubble">${esc(turn.text).replace(/\n/g, "<br>")}</div></div>`;
+      }
+      let extra = "";
+      if (turn.proposalId) {
+        const proposalLabels = {
+          approved: "已批准并执行",
+          copied: "已另存为副本",
+          rejected: "已拒绝执行",
+          failed: "提案已失效",
+          undone: "已撤销本次修改",
+        };
+        if (turn.proposalStatus) {
+          extra = `<div class="assistant-proposal done">` +
+            `<div><b>${esc(proposalLabels[turn.proposalStatus] || "提案已处理")}</b><span>审批结果已记录在审批中心。</span></div>` +
+            `<button class="btn btn-ghost btn-mini" data-approval-action="open" type="button">查看记录</button>` +
+            `</div>`;
+        } else {
+          extra = `<div class="assistant-proposal">` +
+            `<div><b>修改提案已生成</b><span>还没有写入，需要你在审批中心逐次授权。</span></div>` +
+            `<button class="btn btn-ghost btn-mini" data-approval-action="open" type="button">查看并审批</button>` +
+            `</div>`;
+        }
+      }
+      return `<div class="assistant-turn assistant-ai"><div class="assistant-answer">${WB.Assistant.renderMarkdown(turn.text)}${extra}</div></div>`;
+    }).join("");
+    updateAssistantActions();
+    ui.assistantThread.scrollTop = ui.assistantThread.scrollHeight;
+  }
+
+  function assistantLastAnswer() {
+    for (let i = (state.assistantThread || []).length - 1; i >= 0; i--) {
+      const turn = state.assistantThread[i];
+      if (turn.role === "assistant") return turn.text;
+    }
+    return "";
+  }
+
+  function updateAssistantActions() {
+    const text = assistantLastAnswer();
+    if (ui.btnAssistantCopy) ui.btnAssistantCopy.disabled = !text;
+    if (ui.btnAssistantExport) ui.btnAssistantExport.disabled = !text;
+    if (ui.btnAssistantRegenerate) {
+      ui.btnAssistantRegenerate.disabled = !state.assistantLastQuestion || state.assistantWriteMode || state.assistantBusy;
+    }
+  }
+
+  function regenerateAssistantAnswer() {
+    if (state.assistantBusy) return;
+    const question = state.assistantLastQuestion;
+    if (!question) {
+      toast("还没有可重新生成的问题", "error");
+      return;
+    }
+    if (state.assistantWriteMode) {
+      toast("修改提案请重新选择模板并生成", "error");
+      return;
+    }
+    if (ui.assistantQuestion) ui.assistantQuestion.value = question;
+    askAssistant();
+  }
+
+  function renderAssistant() {
+    if (!ui.assistantQuestion) return;
+    renderAssistantTemplates();
+    updateAssistantModeUI();
+    if (ui.assistantFulltext) ui.assistantFulltext.checked = state.assistantFulltext;
+    updateAssistantFulltextNote();
+    renderAssistantContext(state.assistantContexts);
+    renderAssistantThread();
+    const hasKey = Boolean((state.settings.apiKeys || {})[state.settings.provider]);
+    if (ui.assistantNoKey) ui.assistantNoKey.classList.toggle("hidden", hasKey);
+  }
+
+  function setAssistantStatus(message, kind) {
+    if (!ui.assistantStatus) return;
+    ui.assistantStatus.textContent = message || "";
+    ui.assistantStatus.className = "docs-status" + (kind ? " " + kind : "");
+  }
+
+  function appendAssistantTurn(role, text, extra) {
+    state.assistantThread.push(Object.assign({ role: role, text: String(text || ""), at: Date.now() }, extra || {}));
+    if (state.assistantThread.length > 40) {
+      state.assistantThread.splice(0, state.assistantThread.length - 40);
+    }
+    renderAssistantThread();
+  }
+
+  function clearAssistantThread() {
+    state.assistantAskToken += 1;
+    state.assistantBusy = false;
+    state.assistantThread = [];
+    state.assistantContexts = [];
+    state.assistantContextKeys = [];
+    state.assistantExcluded = {};
+    state.assistantLastPrompt = "";
+    state.assistantLastQuestion = "";
+    state.assistantMaskMap = null;
+    if (ui.assistantPaste) ui.assistantPaste.classList.add("hidden");
+    if (ui.assistantPasteInput) ui.assistantPasteInput.value = "";
+    setAssistantStatus("");
+    renderAssistantContext([]);
+    renderAssistantThread();
+    renderAssistant();
+  }
+
+  function copyAssistantAnswer() {
+    const text = assistantLastAnswer();
+    if (!text) return;
+    copyText(text, "已复制回答");
+  }
+
+  function exportAssistantAnswer() {
+    const text = assistantLastAnswer();
+    if (!text || !WB.Assistant) return;
+    const data = state.lastResult || {};
+    const meta = `合同：${reviewTitle(state.lastContractText, data.contractType || "")} · 生成日期：${new Date().toLocaleDateString("zh-CN")} · AI 辅助草稿`;
+    const blob = WB.Assistant.buildAnswerDocx({ title: "AI 助手回答", text: text, meta: meta });
+    downloadBlob(blob, `AI助手回答-${dateStamp()}.docx`);
+    toast("回答已导出（.docx）");
+  }
+
+  function usePastedAssistantAnswer() {
+    const raw = ui.assistantPasteInput ? ui.assistantPasteInput.value : "";
+    let text = WB.Assistant.cleanAnswer(raw);
+    if (text && state.assistantMaskMap && Object.keys(state.assistantMaskMap).length) {
+      text = WB.unmaskText(text, state.assistantMaskMap);
+    }
+    if (!text) {
+      toast("先把外部 AI 的回答粘贴进来", "error");
+      return;
+    }
+    appendAssistantTurn("assistant", text);
+    if (ui.assistantPaste) ui.assistantPaste.classList.add("hidden");
+    if (ui.assistantPasteInput) ui.assistantPasteInput.value = "";
+    setAssistantStatus("已使用粘贴的回答；它没有经过工作台模型，请自行核对。");
+  }
+
+  function buildAssistantMessages(question, templateKey) {
+    const template = templateKey ? WB.Assistant.templateByKey(templateKey) : null;
+    const available = assistantAvailability();
+    let keys = WB.Assistant.route(
+      question,
+      state.currentView,
+      available,
+      template ? template.modules : []
+    );
+    keys = keys.filter((key) => !state.assistantExcluded[key]);
+    const contexts = collectAssistantContexts(keys, question);
+    const messages = WB.Assistant.buildMessages({
+      question: question,
+      template: templateKey,
+      contexts: contexts,
+      history: state.assistantThread,
+    });
+    return { messages: messages, contexts: contexts };
+  }
+
+  function maskAssistantMessages(messages) {
+    if (state.settings.masking === false) return { messages: messages, map: {} };
+    const map = {};
+    const out = messages.map((m) => {
+      if (!m || m.role === "system") return m;
+      const masked = WB.maskText(String(m.content || ""), state.settings.hiddenNames || []);
+      Object.assign(map, masked.map);
+      return Object.assign({}, m, { content: masked.text });
+    });
+    return { messages: out, map: map };
+  }
+
+  async function askAssistant() {
+    if (state.assistantBusy) return;
+    const question = ui.assistantQuestion ? ui.assistantQuestion.value.trim() : "";
+    if (!question) {
+      toast("先写一个问题", "error");
+      return;
+    }
+
+    if (WB.Assistant.isDestructive(question)) {
+      appendAssistantTurn("user", question);
+      appendAssistantTurn("assistant", WB.Assistant.denyMessage());
+      if (ui.assistantQuestion) ui.assistantQuestion.value = "";
+      return;
+    }
+
+    if (state.assistantWriteMode) {
+      await generateWriteProposal(question);
+      return;
+    }
+
+    if (WB.Assistant.isWriteIntent(question)) {
+      appendAssistantTurn("user", question);
+      appendAssistantTurn("assistant", WB.Assistant.writeHint());
+      return;
+    }
+
+    const providerKey = state.settings.provider;
+    const apiKey = (state.settings.apiKeys || {})[providerKey] || "";
+    state.assistantLastQuestion = question;
+    const built = buildAssistantMessages(question, state.assistantTemplate);
+    const masked = maskAssistantMessages(built.messages);
+    state.assistantMaskMap = masked.map;
+    appendAssistantTurn("user", question);
+    if (ui.assistantQuestion) ui.assistantQuestion.value = "";
+    state.assistantAskToken += 1;
+    const token = state.assistantAskToken;
+    setAssistantStatus("正在读取资料并生成回答……", "busy");
+
+    if (!apiKey) {
+      const prompt = WB.Assistant.buildPromptText(masked.messages);
+      state.assistantLastPrompt = prompt;
+      if (ui.assistantNoKey) ui.assistantNoKey.classList.remove("hidden");
+      if (ui.assistantPaste) ui.assistantPaste.classList.remove("hidden");
+      if (ui.assistantPromptPreview) ui.assistantPromptPreview.textContent = prompt.slice(0, 6000);
+      if (ui.assistantPasteInput) ui.assistantPasteInput.value = "";
+      setAssistantStatus("未配置 API Key：提示词已在本地拼好，复制到外部 AI 后把回答粘回来。");
+      copyText(prompt, "提示词已复制，去外部 AI 粘贴");
+      if (ui.assistantPaste) ui.assistantPaste.scrollIntoView({ block: "nearest" });
+      return;
+    }
+
+    state.assistantBusy = true;
+    updateAssistantModeUI();
+    if (ui.btnAssistantAsk) ui.btnAssistantAsk.textContent = "生成中…";
+    try {
+      const providerMeta = WB.PROVIDERS[providerKey] || {};
+      const res = await WB.callLLM({
+        baseUrl: state.settings.baseUrl || providerMeta.baseUrl,
+        apiKey: apiKey,
+        model: state.settings.model || providerMeta.model,
+        messages: masked.messages,
+        maxTokens: 2600,
+        jsonMode: false,
+        timeoutMs: 120000,
+        extraBody: providerMeta.extraBody || null,
+      });
+      if (token !== state.assistantAskToken) return;
+      let answer = WB.Assistant.cleanAnswer(res.content);
+      if (Object.keys(masked.map).length) answer = WB.unmaskText(answer, masked.map);
+      if (!answer) throw new Error("模型没有返回可用内容");
+      appendAssistantTurn("assistant", answer);
+      setAssistantStatus("");
+      toast("回答已生成");
+    } catch (err) {
+      if (token !== state.assistantAskToken) return;
+      const message = (err && err.message) || "生成失败，请重试";
+      setAssistantStatus(message, "error");
+      toast(message, "error");
+    } finally {
+      if (token === state.assistantAskToken) {
+        state.assistantBusy = false;
+        updateAssistantModeUI();
+      }
+    }
+  }
+
+  async function generateWriteProposal(instruction) {
+    if (!state.settings.allowAiWrite) {
+      toast("先打开「允许 AI 修改」", "error");
+      appendAssistantTurn("assistant", WB.Assistant.writeHint());
+      return;
+    }
+    const target = assistantWriteTarget();
+    if (!target) {
+      toast("先保存一份文书草稿", "error");
+      appendAssistantTurn("assistant", "当前没有可修改的文书草稿。请先到「文书」页生成并保存一份草稿，再回来生成修改提案。");
+      return;
+    }
+    if (!String(target.record.content || "").trim()) {
+      toast("这份草稿还是空的，先写正文再让 AI 修改", "error");
+      return;
+    }
+    if (ui.docDraft && state.docSource) {
+      try {
+        if (target.record.id === WB.docDraftId(docSourceIdentity(), target.record.docType)) {
+          await saveCurrentDocDraft({ silent: true });
+        }
+      } catch (e) { /* 保存失败时审批阶段会再做一次内容一致性校验 */ }
+    }
+    const providerKey = state.settings.provider;
+    const apiKey = (state.settings.apiKeys || {})[providerKey] || "";
+    if (!apiKey) {
+      openSettings();
+      toast("修改提案需要先配置 API Key", "error");
+      return;
+    }
+    if (state.assistantBusy) return;
+    appendAssistantTurn("user", instruction);
+    state.assistantBusy = true;
+    state.assistantAskToken += 1;
+    const token = state.assistantAskToken;
+    if (ui.btnAssistantAsk) {
+      ui.btnAssistantAsk.disabled = true;
+      ui.btnAssistantAsk.textContent = "生成提案中…";
+    }
+    setAssistantStatus("正在生成修改提案（不会直接写入）……", "busy");
+
+    try {
+      const messages = WB.Assistant.buildWriteMessages({
+        instruction: instruction,
+        before: target.record.content,
+        targetLabel: target.label,
+      });
+      const masked = maskAssistantMessages(messages);
+      const providerMeta = WB.PROVIDERS[providerKey] || {};
+      const res = await WB.callLLM({
+        baseUrl: state.settings.baseUrl || providerMeta.baseUrl,
+        apiKey: apiKey,
+        model: state.settings.model || providerMeta.model,
+        messages: masked.messages,
+        maxTokens: 4000,
+        jsonMode: true,
+        timeoutMs: 120000,
+        extraBody: providerMeta.extraBody || null,
+      });
+      if (token !== state.assistantAskToken) return;
+      const parsed = WB.Assistant.parseWriteResponse(res.content);
+      if (!parsed.ok) throw new Error(parsed.error);
+      let after = parsed.content;
+      let summary = parsed.summary || "修改当前文书草稿";
+      if (Object.keys(masked.map).length) {
+        after = WB.unmaskText(after, masked.map);
+        summary = WB.unmaskText(summary, masked.map);
+      }
+      if (/【(?:主体|证件|手机|账号|邮箱)\d+_[a-z0-9]{4}】/.test(after)) {
+        throw new Error("修改提案里还有未还原的脱敏占位符，已拒绝写入，请重试");
+      }
+      const checked = WB.Assistant.validateProposal({
+        target: "docDraft",
+        targetId: target.record.id,
+        targetLabel: target.label,
+        before: target.record.content,
+        after: after,
+        summary: summary,
+      });
+      if (!checked.ok) throw new Error(checked.error);
+      const proposal = Object.assign(checked.proposal, {
+        id: approvalId("ap"),
+        instruction: String(instruction).slice(0, 1000),
+        createdAt: Date.now(),
+      });
+      state.pendingApprovals.unshift(proposal);
+      appendAssistantTurn("assistant", "修改提案已生成：" + proposal.summary, { proposalId: proposal.id });
+      if (ui.assistantQuestion) ui.assistantQuestion.value = "";
+      updateApprovalBadge();
+      renderApprovals();
+      setAssistantStatus("提案已进入审批中心；批准前不会写入任何内容。");
+      toast("修改提案已生成，等待审批");
+    } catch (err) {
+      if (token !== state.assistantAskToken) return;
+      const message = (err && err.message) || "修改提案生成失败";
+      setAssistantStatus(message, "error");
+      toast(message, "error");
+    } finally {
+      if (token === state.assistantAskToken) {
+        state.assistantBusy = false;
+        updateAssistantModeUI();
+      }
+    }
+  }
+
+  // ───────────── 审批中心 ─────────────
+
+  const APPROVAL_STATUS_LABELS = {
+    approved: "已批准",
+    copied: "已另存",
+    rejected: "已拒绝",
+    undone: "已撤销",
+    failed: "失败",
+  };
+
+  function approvalId(prefix) {
+    return prefix + "_" + Date.now() + "_" + Math.random().toString(36).slice(2, 6);
+  }
+
+  function updateApprovalBadge() {
+    if (!ui.approvalBadge) return;
+    const count = state.pendingApprovals.length;
+    ui.approvalBadge.textContent = count > 9 ? "9+" : String(count);
+    ui.approvalBadge.classList.toggle("hidden", count === 0);
+    ui.approvalBadge.title = count ? `${count} 项等待审批` : "";
+  }
+
+  function approvalStatusLabel(status) {
+    return APPROVAL_STATUS_LABELS[status] || status || "未知";
+  }
+
+  function approvalCardHTML(proposal) {
+    const diff = WB.Assistant.diffLines(proposal.before, proposal.after);
+    const allChanged = diff.lines.filter((line) => line.type !== "same");
+    const changed = allChanged.slice(0, 120);
+    const hidden = allChanged.length - changed.length;
+    const diffHtml = changed.map((line) => {
+      const mark = line.type === "add" ? "+" : "−";
+      const cls = line.type === "add" ? "add" : "del";
+      return `<div class="approval-diff-line ${cls}"><span>${mark}</span><code>${esc(String(line.text).slice(0, 300))}</code></div>`;
+    }).join("");
+    return `<article class="approval-card" data-approval-card="${esc(proposal.id)}">
+      <div class="approval-card-head">
+        <div class="approval-card-title">
+          <span class="approval-risk">${esc(proposal.risk || "中")}风险</span>
+          <h3>修改文书草稿</h3>
+        </div>
+        <span class="approval-time">${esc(formatHistoryDate(proposal.createdAt, false))}</span>
+      </div>
+      <div class="approval-params">
+        <div><span>目标</span><b>${esc(proposal.targetLabel)}</b></div>
+        <div><span>要求</span><b>${esc(proposal.instruction || "—")}</b></div>
+        <div><span>摘要</span><b>${esc(proposal.summary)}</b></div>
+        <div><span>授权</span><b>仅本次 · 执行前留快照</b></div>
+      </div>
+      <div class="approval-diff">
+        <div class="approval-diff-head"><span>修改前 → 修改后</span><i>新增 ${diff.added} 行 · 删除 ${diff.removed} 行${diff.truncated ? " · 已截断" : ""}</i></div>
+        ${diffHtml || '<p class="approval-diff-empty">没有可展示的行级差异。</p>'}
+        ${hidden > 0 ? `<p class="approval-diff-more">还有 ${hidden} 行差异未显示，批准前请确认完整修改。</p>` : ""}
+      </div>
+      <div class="approval-card-foot">
+        <span>案件范围校验 → 人工授权 → 执行前放行</span>
+        <div class="approval-card-actions">
+          <button class="btn btn-ghost btn-mini approval-reject" data-approval-action="reject" data-approval-id="${esc(proposal.id)}" type="button">拒绝执行</button>
+          <button class="btn btn-ghost btn-mini" data-approval-action="copy" data-approval-id="${esc(proposal.id)}" type="button">另存副本</button>
+          <button class="btn btn-primary btn-mini" data-approval-action="approve" data-approval-id="${esc(proposal.id)}" type="button">批准并执行</button>
+        </div>
+      </div>
+      <div class="approval-review-link">
+        <span>执行授权不等于专业复核，结论仍需人工判断。</span>
+        <button class="approval-link-btn" data-approval-action="review" type="button">前往专业复核 →</button>
+      </div>
+    </article>`;
+  }
+
+  function historyLogHTML(log) {
+    const canUndo = state.approvalUndo && state.approvalUndo.proposalId === log.proposalId && log.status === "approved";
+    return `<div class="approval-log-row">
+      <span class="approval-status ${esc(log.status)}">${esc(approvalStatusLabel(log.status))}</span>
+      <div class="approval-log-main">
+        <b>${esc(log.targetLabel)}</b>
+        <p>${esc(log.summary || log.actionLabel || "—")}</p>
+      </div>
+      <time>${esc(formatHistoryDate(log.at, false))}</time>
+      ${canUndo ? `<button class="approval-undo" data-approval-undo="${esc(log.proposalId)}" type="button">撤销本次修改</button>` : ""}
+    </div>`;
+  }
+
+  function renderApprovals() {
+    if (!ui.approvalPending) return;
+    const pending = state.pendingApprovals || [];
+    const log = state.approvalLog || [];
+    if (ui.approvalSummary) {
+      ui.approvalSummary.innerHTML =
+        `<span><b>${pending.length}</b> 项待审批</span>` +
+        `<span>已处理 <b>${log.length}</b> 条</span>` +
+        `<span class="approval-summary-note">授权只回答「能不能执行」，不回答「结论对不对」</span>`;
+    }
+    ui.approvalPending.innerHTML = pending.length
+      ? pending.map(approvalCardHTML).join("")
+      : `<div class="approval-empty"><p>没有等待审批的写入提案。</p><p class="docs-empty-sub">在 AI 助手点「润色当前文书草稿」，生成的提案会出现在这里。</p></div>`;
+    if (ui.approvalHistoryCount) ui.approvalHistoryCount.textContent = log.length + " 条";
+    if (ui.approvalHistory) {
+      ui.approvalHistory.innerHTML = log.length
+        ? log.slice(0, 20).map(historyLogHTML).join("")
+        : '<p class="approval-history-empty">还没有审批记录。</p>';
+    }
+    updateApprovalBadge();
+  }
+
+  async function appendApprovalLogEntry(entry) {
+    try {
+      state.approvalLog = await WB.appendApprovalLog(entry);
+    } catch (e) {
+      toast("审批日志保存失败", "error");
+    }
+    return state.approvalLog;
+  }
+
+  function markProposalTurn(proposalId, status) {
+    const turn = (state.assistantThread || []).find((item) => item.proposalId === proposalId);
+    if (turn) turn.proposalStatus = status;
+  }
+
+  async function approveProposal(id) {
+    if (state.approvalBusy) return;
+    const proposal = (state.pendingApprovals || []).find((item) => item.id === id);
+    if (!proposal) return;
+    state.approvalBusy = true;
+    try {
+      const drafts = await WB.listDocDrafts();
+      const record = drafts.find((item) => item.id === proposal.targetId);
+      if (!record) {
+        state.pendingApprovals = state.pendingApprovals.filter((item) => item.id !== id);
+        await appendApprovalLogEntry({
+          id: approvalId("log"), proposalId: id, action: proposal.kind,
+          actionLabel: "修改文书草稿", targetLabel: proposal.targetLabel,
+          summary: "目标草稿已不存在，提案未执行", status: "failed", at: Date.now(),
+        });
+        markProposalTurn(id, "failed");
+        renderApprovals();
+        renderAssistant();
+        toast("目标草稿已不存在，提案作废", "error");
+        return;
+      }
+      if (String(record.content || "").trim() !== String(proposal.before || "").trim()) {
+        state.pendingApprovals = state.pendingApprovals.filter((item) => item.id !== id);
+        await appendApprovalLogEntry({
+          id: approvalId("log"), proposalId: id, action: proposal.kind,
+          actionLabel: "修改文书草稿", targetLabel: proposal.targetLabel,
+          summary: "草稿在提案生成后已变化，提案失效", status: "failed", at: Date.now(),
+        });
+        markProposalTurn(id, "failed");
+        renderApprovals();
+        renderAssistant();
+        toast("草稿已变化，提案失效；请重新生成", "error");
+        return;
+      }
+      state.approvalUndo = {
+        proposalId: id,
+        record: JSON.parse(JSON.stringify(record)),
+        after: proposal.after,
+      };
+      const updated = Object.assign({}, record, { content: proposal.after, updatedAt: Date.now() });
+      await WB.saveDocDraft(updated);
+      state.savedDocs = await WB.listDocDrafts();
+      state.pendingApprovals = state.pendingApprovals.filter((item) => item.id !== id);
+      await appendApprovalLogEntry({
+        id: approvalId("log"), proposalId: id, action: proposal.kind,
+        actionLabel: "修改文书草稿", targetLabel: proposal.targetLabel,
+        summary: proposal.summary, status: "approved", at: Date.now(),
+      });
+      markProposalTurn(id, "approved");
+      syncDocDraftAfterApproval(updated, "AI 修改已批准并应用；可在审批中心撤销本次修改。");
+      renderSavedDocOptions();
+      renderApprovals();
+      renderAssistant();
+      toast("已批准并执行，可撤销");
+    } catch (err) {
+      toast("执行失败：" + ((err && err.message) || err), "error");
+    } finally {
+      state.approvalBusy = false;
+    }
+  }
+
+  async function copyProposal(id) {
+    if (state.approvalBusy) return;
+    const proposal = (state.pendingApprovals || []).find((item) => item.id === id);
+    if (!proposal) return;
+    state.approvalBusy = true;
+    try {
+      const drafts = await WB.listDocDrafts();
+      const record = drafts.find((item) => item.id === proposal.targetId);
+      let failure = "";
+      if (!record) failure = "目标草稿已不存在，副本未创建";
+      else if (String(record.content || "").trim() !== String(proposal.before || "").trim()) {
+        failure = "草稿在提案生成后已变化，提案失效";
+      }
+      if (failure) {
+        state.pendingApprovals = state.pendingApprovals.filter((item) => item.id !== id);
+        await appendApprovalLogEntry({
+          id: approvalId("log"), proposalId: id, action: proposal.kind,
+          actionLabel: "另存文书草稿副本", targetLabel: proposal.targetLabel,
+          summary: failure, status: "failed", at: Date.now(),
+        });
+        markProposalTurn(id, "failed");
+        renderApprovals();
+        renderAssistant();
+        toast(failure, "error");
+        return;
+      }
+      const copyKey = "copy:" + Date.now() + ":" + Math.random().toString(36).slice(2, 8);
+      const copy = Object.assign({}, record, {
+        id: WB.docDraftId(copyKey, record.docType),
+        contractKey: copyKey,
+        contractTitle: ((record.contractTitle || "未命名合同") + "（AI 副本）").slice(0, 200),
+        content: proposal.after,
+        createdAt: Date.now(),
+        updatedAt: Date.now(),
+      });
+      await WB.saveDocDraft(copy);
+      state.savedDocs = await WB.listDocDrafts();
+      state.pendingApprovals = state.pendingApprovals.filter((item) => item.id !== id);
+      await appendApprovalLogEntry({
+        id: approvalId("log"), proposalId: id, action: proposal.kind,
+        actionLabel: "另存文书草稿副本", targetLabel: proposal.targetLabel,
+        summary: "原草稿未改动；副本：" + proposal.summary, status: "copied", at: Date.now(),
+      });
+      markProposalTurn(id, "copied");
+      renderSavedDocOptions();
+      renderApprovals();
+      renderAssistant();
+      toast("已另存为副本，原草稿未改动");
+    } catch (err) {
+      toast("另存副本失败：" + ((err && err.message) || err), "error");
+    } finally {
+      state.approvalBusy = false;
+    }
+  }
+
+  async function rejectProposal(id) {
+    if (state.approvalBusy) return;
+    const proposal = (state.pendingApprovals || []).find((item) => item.id === id);
+    if (!proposal) return;
+    state.approvalBusy = true;
+    try {
+      state.pendingApprovals = state.pendingApprovals.filter((item) => item.id !== id);
+      await appendApprovalLogEntry({
+        id: approvalId("log"), proposalId: id, action: proposal.kind,
+        actionLabel: "修改文书草稿", targetLabel: proposal.targetLabel,
+        summary: proposal.summary, status: "rejected", at: Date.now(),
+      });
+      markProposalTurn(id, "rejected");
+      renderApprovals();
+      renderAssistant();
+      toast("已拒绝执行，未写入任何内容");
+    } finally {
+      state.approvalBusy = false;
+    }
+  }
+
+  async function undoApproval(proposalId) {
+    const snapshot = state.approvalUndo;
+    if (!snapshot || snapshot.proposalId !== proposalId) {
+      toast("这次修改已无法撤销（刷新后快照失效）", "error");
+      return;
+    }
+    if (state.approvalBusy) return;
+    state.approvalBusy = true;
+    try {
+      const drafts = await WB.listDocDrafts();
+      const current = drafts.find((item) => item.id === snapshot.record.id);
+      if (!current) {
+        toast("目标草稿已不存在，无法撤销", "error");
+        return;
+      }
+      if (String(current.content || "").trim() !== String(snapshot.after || "").trim()) {
+        toast("草稿在批准后又被修改，撤销会覆盖这些修改，已停止。请先导出或手动恢复。", "error");
+        return;
+      }
+      const record = Object.assign({}, current, {
+        content: snapshot.record.content,
+        updatedAt: Date.now(),
+      });
+      await WB.saveDocDraft(record);
+      state.savedDocs = await WB.listDocDrafts();
+      const log = (state.approvalLog || []).find((item) => item.proposalId === proposalId && item.status === "approved");
+      await appendApprovalLogEntry({
+        id: approvalId("log"), proposalId: proposalId, action: "docDraft",
+        actionLabel: "撤销文书草稿修改", targetLabel: log ? log.targetLabel : "文书草稿",
+        summary: "撤销本次 AI 修改", status: "undone", at: Date.now(),
+      });
+      markProposalTurn(proposalId, "undone");
+      state.approvalUndo = null;
+      syncDocDraftAfterApproval(record, "已撤销本次 AI 修改，正文恢复为修改前。");
+      renderSavedDocOptions();
+      renderApprovals();
+      renderAssistant();
+      toast("已撤销本次修改");
+    } catch (err) {
+      toast("撤销失败：" + ((err && err.message) || err), "error");
+    } finally {
+      state.approvalBusy = false;
+    }
+  }
+
+  function syncDocDraftAfterApproval(record, message) {
+    if (!state.docSource || !record) return;
+    let currentId = "";
+    try { currentId = WB.docDraftId(docSourceIdentity(), record.docType); }
+    catch (e) { currentId = ""; }
+    if (currentId !== record.id) return;
+    state.docType = record.docType;
+    if (ui.docType) {
+      ui.docType.value = record.docType;
+      updateDocLabels();
+    }
+    setDocDraft(record.content || "");
+    setDocStatus(message || "草稿已更新。");
   }
 
   // ═════════════ 设置 ═════════════
@@ -4161,20 +5643,24 @@
       hiddenNames: names,
       contractType: state.settings.contractType || WB.CONTRACT_TYPES[0],
       stance: state.settings.stance || "neutral",
+      allowAiWrite: state.settings.allowAiWrite === true,
     };
 
     await WB.saveSettings(state.settings);
     updateModelStatus();
+    if (state.currentView === "assistant") renderAssistant();
     closeSettings();
     toast("设置已保存");
   }
 
   async function exportBackup() {
-    const [reviews, ledger, documents, current] = await Promise.all([
+    const [reviews, ledger, documents, current, reviewStatus, approvalLog] = await Promise.all([
       WB.listReviews(),
       WB.listLedger(),
       WB.listDocDrafts(),
       WB.loadCurrent(),
+      WB.loadReviewStatusStore ? WB.loadReviewStatusStore() : null,
+      WB.listApprovalLog ? WB.listApprovalLog() : [],
     ]);
     const ruleState = WB.RuleStore ? WB.RuleStore.state() : null;
     const rules = ruleState
@@ -4186,6 +5672,8 @@
       reviews: reviews,
       ledger: ledger,
       documents: documents,
+      reviewStatus: reviewStatus,
+      approvalLog: approvalLog,
       rules: rules,
       current: current,
     });
@@ -4216,11 +5704,15 @@
       return;
     }
     const hasDrafts = Array.isArray(data.documents);
+    const hasReviewStatus = !!(data.reviewStatus && data.reviewStatus.reviews);
+    const hasApprovalLog = Array.isArray(data.approvalLog);
     const summary = `审查历史 ${data.reviews.length} 条 · 合同台账 ${data.ledger.length} 条` +
-      (hasDrafts ? ` · 文书草稿 ${data.documents.length} 条` : " · 旧备份不含文书草稿");
+      (hasDrafts ? ` · 文书草稿 ${data.documents.length} 条` : " · 旧备份不含文书草稿") +
+      (hasReviewStatus ? " · 人工复核状态" : "") +
+      (hasApprovalLog ? " · 审批日志" : " · 旧备份不含审批日志");
     const ok = window.confirm(
-      `导入会覆盖本机的审查历史、合同台账、规则${hasDrafts ? "和文书草稿" : ""}（${summary}），` +
-      `设置会恢复，API Key 保留。备份不包含附件文件，现有台账的附件会按新台账清理。继续？`
+      `导入会覆盖本机的审查历史、合同台账、规则${hasDrafts ? "、文书草稿" : ""}${hasReviewStatus ? "和人工复核状态" : ""}${hasApprovalLog ? "和审批日志" : ""}（${summary}），` +
+      `设置会恢复，API Key 保留。备份不包含材料文件，现有台账的材料会按新台账清理。继续？`
     );
     if (!ok) {
       $("#backup-input").value = "";
@@ -4230,6 +5722,11 @@
       await WB.replaceReviews(data.reviews);
       await WB.replaceLedger(data.ledger);
       if (Array.isArray(data.documents)) await WB.replaceDocDrafts(data.documents);
+      if (hasReviewStatus && WB.replaceReviewStatus) await WB.replaceReviewStatus(data.reviewStatus);
+      if (hasApprovalLog && WB.replaceApprovalLog) {
+        await WB.replaceApprovalLog(data.approvalLog);
+        state.pendingApprovals = [];
+      }
       if (WB.Attachments) {
         try { await WB.Attachments.prune(data.ledger.map((entry) => entry.id)); } catch (e) { /* 附件清理失败不阻塞导入 */ }
       }

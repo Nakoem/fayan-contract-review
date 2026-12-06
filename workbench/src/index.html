@@ -23,7 +23,17 @@
         </span>
         <div class="brand-text">
           <span class="brand-name">合同工作台</span>
+          <span class="brand-sub">CONTRACT WORKBENCH</span>
         </div>
+      </div>
+
+      <div class="workspace-card" aria-label="本机工作区">
+        <span class="workspace-avatar" aria-hidden="true">本</span>
+        <span class="workspace-text">
+          <b>本机工作区</b>
+          <em>个人版 · 数据只存本机</em>
+        </span>
+        <span class="workspace-dot" title="本地运行" aria-hidden="true"></span>
       </div>
 
       <div class="side-search">
@@ -32,12 +42,13 @@
         <button id="sidebar-search-clear" class="side-search-clear hidden" type="button" aria-label="清空搜索" title="清空搜索">×</button>
       </div>
 
+      <p class="nav-section-label">工作空间</p>
       <div class="nav-group">
         <button class="nav-item" data-view="home" type="button">
-          <span class="nav-icon" data-icon="home"></span><span>案头</span>
+          <span class="nav-icon" data-icon="home"></span><span>工作台</span>
         </button>
         <button class="nav-item active" data-view="review" type="button">
-          <span class="nav-icon" data-icon="review"></span><span>审查台</span>
+          <span class="nav-icon" data-icon="review"></span><span>合同审查</span>
         </button>
         <button class="nav-item" data-view="templates" type="button">
           <span class="nav-icon" data-icon="template"></span><span>合同范本</span>
@@ -48,6 +59,9 @@
         <button class="nav-item" data-view="documents" type="button">
           <span class="nav-icon" data-icon="document"></span><span>文书</span>
         </button>
+        <button class="nav-item" data-view="assistant" type="button">
+          <span class="nav-icon" data-icon="assistant"></span><span>AI 助手</span>
+        </button>
         <button class="nav-item" data-view="compare" type="button">
           <span class="nav-icon" data-icon="compare"></span><span>版本对比</span>
         </button>
@@ -56,6 +70,14 @@
         </button>
         <button class="nav-item" data-view="law" type="button">
           <span class="nav-icon" data-icon="search"></span><span>法条</span>
+        </button>
+      </div>
+
+      <p class="nav-section-label">质量与治理</p>
+      <div class="nav-group">
+        <button class="nav-item" data-view="approvals" type="button">
+          <span class="nav-icon" data-icon="approval"></span><span>审批中心</span>
+          <span id="approval-badge" class="nav-badge hidden" aria-label="待审批数量"></span>
         </button>
         <button class="nav-item" data-view="rules" type="button">
           <span class="nav-icon" data-icon="rules"></span><span>审查规则</span>
@@ -75,10 +97,10 @@
     </nav>
 
     <main class="main">
-      <header id="topbar" class="topbar">
+      <header id="topbar" class="topbar compact-mode">
         <div id="home-greeting-block" class="topbar-greeting hidden">
-          <h2 id="home-greeting" class="home-greeting">早上好</h2>
-          <p id="home-sub" class="home-sub">今天的合同与待办</p>
+          <h2 id="home-greeting" class="home-greeting">每一份结论，都有据可循。</h2>
+          <p id="home-sub" class="home-sub">早上好，今天有新的审查结果等待你的专业判断。</p>
         </div>
         <div class="topbar-right">
           <button id="btn-home-review" class="btn btn-primary hidden" type="button">审查新合同</button>
@@ -91,14 +113,14 @@
           </span>
         </div>
       </header>
-      <!-- ═══════════ 案头 ═══════════ -->
-      <section id="view-home" class="view view-home hidden" aria-label="案头">
+      <!-- ═══════════ 工作台 ═══════════ -->
+      <section id="view-home" class="view view-home hidden" aria-label="工作台">
         <div id="home-stats" class="home-stats"></div>
 
         <div class="home-grid">
           <div class="home-card home-history-card">
             <div class="home-card-head home-card-head-tabs">
-              <div class="home-tabs" role="tablist" aria-label="案头列表">
+              <div class="home-tabs" role="tablist" aria-label="工作台列表">
                 <button id="home-tab-reviews" class="home-tab active" data-home-tab="reviews" type="button" role="tab" aria-selected="true">最近审查</button>
                 <button id="home-tab-contracts" class="home-tab" data-home-tab="contracts" type="button" role="tab" aria-selected="false">我的合同</button>
               </div>
@@ -117,6 +139,9 @@
             </div>
             <div id="home-contracts-pane" class="home-pane hidden">
               <p class="home-pane-desc">合同、对方、金额与到期日</p>
+              <div id="home-contracts-head" class="home-contract-head hidden" aria-hidden="true">
+                <span>合同</span><span>对方</span><span>金额</span><span>到期</span><span>风险</span>
+              </div>
               <div id="home-contracts-list" class="history-list home-contract-list"></div>
             </div>
           </div>
@@ -139,15 +164,18 @@
         </div>
       </section>
 
-      <!-- ═══════════ 审查台 ═══════════ -->
-      <section id="view-review" class="view active" aria-label="审查台">
+      <!-- ═══════════ 合同审查 ═══════════ -->
+      <section id="view-review" class="view active" aria-label="合同审查">
         <!-- 空状态 -->
         <div id="review-empty" class="empty-state">
           <div class="empty-inner">
-            <p class="eyebrow">签约之前</p>
-            <h1 class="empty-title">把合同贴进来，<br>看看有没有坑。</h1>
-            <p class="empty-desc">粘贴合同全文，或上传 PDF / Word / 照片。审查会调用你配置的模型；文件默认只在本机解析，点「识别文字」时图片会发给所选服务商。</p>
+            <p class="eyebrow">合同审查</p>
+            <h1 class="empty-title">让繁复的材料，<br>成为清晰的判断。</h1>
+            <p class="empty-desc">Agent 整理证据与识别风险，专业判断始终由你掌握。</p>
+            <p class="empty-desc empty-desc-secondary">粘贴合同全文，或上传 PDF / Word / 照片。审查会调用你配置的模型；文件默认只在本机解析，点「识别文字」时图片会发给所选服务商。</p>
             <div class="stance-row">
+              <label class="stance-label" for="review-type">合同类型</label>
+              <select id="review-type" class="type-select stance-select" aria-label="合同类型"></select>
               <label class="stance-label" for="review-stance">审查视角</label>
               <select id="review-stance" class="type-select stance-select" aria-label="审查视角"></select>
               <span id="stance-hint" class="stance-hint">按合同角色选择，报告会从该方立场评估</span>
@@ -199,6 +227,7 @@
               <button id="btn-new" class="btn btn-primary" type="button">审下一份</button>
             </div>
           </div>
+          <div id="review-quality" class="quality-card hidden"></div>
           <div class="workspace">
             <div class="contract-panel">
               <div class="panel-head">
@@ -214,6 +243,17 @@
                   <button class="panel-tab" data-tab="report" type="button" role="tab" aria-selected="false">完整报告</button>
                 </div>
                 <span class="panel-hint" id="risk-count"></span>
+              </div>
+              <div id="risk-review-bar" class="risk-review-bar">
+                <span class="risk-review-label">人工复核</span>
+                <select id="risk-status-filter" class="risk-status-filter" aria-label="筛选人工复核状态">
+                  <option value="all">全部状态</option>
+                  <option value="pending">待复核</option>
+                  <option value="confirmed">已确认</option>
+                  <option value="revised">已修改</option>
+                  <option value="ignored">忽略</option>
+                </select>
+                <span id="risk-review-summary" class="risk-review-summary"></span>
               </div>
               <div id="risk-list" class="risk-list" role="tabpanel"></div>
               <div id="report-view" class="report-view hidden" role="tabpanel"></div>
@@ -480,6 +520,103 @@
         <div id="compare-output" class="compare-output hidden"></div>
       </section>
 
+      <!-- ═══════════ AI 助手 ═══════════ -->
+      <section id="view-assistant" class="view hidden" aria-label="AI 助手">
+        <div class="docs-head assistant-head">
+          <div>
+            <p class="eyebrow">只读优先 · 写入要审批</p>
+            <h2 class="view-title">AI 助手</h2>
+            <p class="view-desc">读当前工作台的审查、台账、文书、规则和法条，按模板写作。默认只读；改稿只出提案，审批通过才写入。</p>
+          </div>
+          <label class="assistant-write-toggle">
+            <input id="assistant-allow-write" type="checkbox">
+            <span>允许 AI 修改</span>
+          </label>
+        </div>
+        <div class="assistant-layout">
+          <div class="home-card assistant-side">
+            <div class="assistant-side-head">
+              <h3 class="home-card-title">快捷模板</h3>
+              <span class="assistant-side-hint">点一个填入问题</span>
+            </div>
+            <div id="assistant-templates" class="assistant-templates"></div>
+            <label class="field assistant-question-field">
+              <span class="field-label">自定义提问</span>
+              <textarea id="assistant-question" rows="5" maxlength="2000" placeholder="例如：这个月哪些合同要续签？押金条款有什么风险？"></textarea>
+            </label>
+            <div id="assistant-write-chip" class="assistant-write-chip hidden">
+              <span class="assistant-write-dot" aria-hidden="true"></span>
+              <span id="assistant-write-target">修改提案模式</span>
+              <button id="btn-assistant-exit-write" class="assistant-chip-x" type="button" aria-label="退出修改提案模式">×</button>
+            </div>
+            <label class="check-row assistant-fulltext-row">
+              <input id="assistant-fulltext" type="checkbox">
+              <span>带入合同全文</span>
+            </label>
+            <p id="assistant-fulltext-note" class="assistant-fulltext-note"></p>
+            <button id="btn-assistant-ask" class="btn btn-primary btn-block" type="button">生成回答</button>
+            <button id="btn-assistant-clear" class="btn btn-ghost btn-block" type="button">清空对话</button>
+            <p class="field-note">回答只基于本次读取的资料；不编造法条；正式使用前请复核。</p>
+          </div>
+          <div class="home-card assistant-main">
+            <div class="assistant-toolbar">
+              <div id="assistant-context" class="assistant-context">
+                <span class="assistant-context-empty">还没有读取资料</span>
+              </div>
+              <div class="assistant-actions">
+                <button id="btn-assistant-regenerate" class="btn btn-ghost btn-mini" type="button" disabled>重新生成</button>
+                <button id="btn-assistant-copy" class="btn btn-ghost btn-mini" type="button" disabled>复制回答</button>
+                <button id="btn-assistant-export" class="btn btn-ghost btn-mini" type="button" disabled>导出 .docx</button>
+              </div>
+            </div>
+            <div id="assistant-context-preview" class="assistant-context-preview hidden"></div>
+            <div id="assistant-nokey" class="assistant-banner hidden">
+              <span>未配置 API Key：可以在本地拼好提示词，复制到外部 AI，再把回答粘回来。</span>
+              <button id="btn-assistant-prompt" class="btn btn-ghost btn-mini" type="button">复制提示词</button>
+            </div>
+            <div id="assistant-thread" class="assistant-thread" aria-live="polite"></div>
+            <div id="assistant-empty" class="docs-empty assistant-empty">
+              <p>问点具体的事，助手会先读工作台里的资料。</p>
+              <p class="docs-empty-sub">比如「押金条款有什么风险」或「这个月哪些合同要续签」。</p>
+            </div>
+            <div id="assistant-paste" class="assistant-paste hidden">
+              <p class="assistant-paste-title">提示词已复制。把外部 AI 的回答粘贴回来：</p>
+              <pre id="assistant-prompt-preview" class="assistant-prompt-preview"></pre>
+              <textarea id="assistant-paste-input" rows="6" placeholder="把外部 AI 的完整回答粘贴到这里"></textarea>
+              <button id="btn-assistant-use-paste" class="btn btn-primary btn-mini" type="button">使用这段回答</button>
+            </div>
+            <p id="assistant-status" class="docs-status" role="status" aria-live="polite"></p>
+          </div>
+        </div>
+      </section>
+
+      <!-- ═══════════ 审批中心 ═══════════ -->
+      <section id="view-approvals" class="view hidden" aria-label="审批中心">
+        <div class="docs-head">
+          <div>
+            <p class="eyebrow">HUMAN IN THE LOOP</p>
+            <h2 class="view-title">审批中心</h2>
+            <p class="view-desc">AI 的写入提案在这里单次授权。批准才会执行，执行前留快照，执行后可撤销。</p>
+          </div>
+        </div>
+        <div id="approval-summary" class="approval-summary"></div>
+        <div id="approval-pending" class="approval-list"></div>
+        <div class="home-card approval-history-card">
+          <div class="home-card-head">
+            <div>
+              <h3 class="home-card-title">操作日志</h3>
+              <p class="home-card-desc">只记目标、结果和时间，不记正文</p>
+            </div>
+            <span id="approval-history-count" class="approval-history-count"></span>
+          </div>
+          <div id="approval-history" class="approval-history"></div>
+        </div>
+        <div class="approval-review">
+          <p>审批只回答「能不能执行」，不回答「结论对不对」。合同风险仍需人工复核。</p>
+          <button id="btn-approval-review" class="btn btn-ghost" type="button">前往专业复核</button>
+        </div>
+      </section>
+
       <!-- ═══════════ 条款库 ═══════════ -->
       <section id="view-clauses" class="view hidden" aria-label="条款库">
         <div class="clauses-head">
@@ -544,7 +681,7 @@
   </div>
 
   <footer class="statusbar">
-    <span>合同工作台 · V2</span>
+    <span>合同工作台 · V3.4</span>
     <span class="statusbar-disclaimer">AI 辅助结果，不构成法律意见</span>
   </footer>
 </div>
@@ -657,7 +794,7 @@
     <label class="field">
       <span class="field-label">续签日</span>
       <input id="ledger-renewal" type="date">
-      <span class="field-note">可选；临近续签日会在案头提醒</span>
+      <span class="field-note">可选；临近续签日会在工作台提醒</span>
     </label>
     <div class="field">
       <div class="field-head">
@@ -673,17 +810,21 @@
     </label>
     <div class="field attachment-field">
       <div class="field-head">
-        <span class="field-label">附件</span>
-        <button id="btn-add-attachment" class="btn btn-ghost btn-mini" type="button" disabled>+ 添加附件</button>
+        <span class="field-label">材料 / 证据</span>
+        <button id="btn-add-attachment" class="btn btn-ghost btn-mini" type="button" disabled>+ 添加材料</button>
+      </div>
+      <div class="attachment-toolbar">
+        <select id="attachment-filter" class="attachment-filter" aria-label="筛选材料分类"></select>
+        <span id="attachment-summary" class="attachment-summary"></span>
       </div>
       <div id="ledger-attachments" class="attachment-list"></div>
       <input id="attachment-input" type="file" multiple class="hidden" accept=".pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.jpg,.jpeg,.png,.webp,.gif,.txt,.md,.zip,.rar,.7z">
-      <span class="field-note">合同原件、补充协议、往来记录等，仅存本机；单份 ≤ 25MB，合计 ≤ 100MB。</span>
+      <span class="field-note">按合同原件、补充协议、履约证据等分类；每份可写版本/说明。仅存本机；单份 ≤ 25MB，合计 ≤ 100MB。</span>
     </div>
     <div class="drawer-actions ledger-form-actions">
       <button class="btn btn-primary" type="submit">保存合同</button>
       <button id="btn-cancel-ledger" class="btn btn-ghost" type="button">取消</button>
-      <p class="drawer-tip">只保存在本机浏览器；到期 / 付款节点会在案头提醒，也可导出到手机日历。</p>
+      <p class="drawer-tip">只保存在本机浏览器；到期 / 付款节点会在工作台提醒，也可导出到手机日历。</p>
     </div>
   </form>
 </aside>
@@ -760,6 +901,20 @@
       <p class="drawer-tip">只保存在本机浏览器；保存后立即参与下一次审查。</p>
     </div>
   </form>
+</aside>
+
+<!-- ═══════════ 审查轨迹抽屉 ═══════════ -->
+<div id="trace-backdrop" class="backdrop hidden"></div>
+<aside id="trace-drawer" class="drawer drawer-wide hidden" aria-label="审查轨迹">
+  <div class="drawer-head">
+    <div>
+      <p class="eyebrow">可追溯</p>
+      <h2 class="drawer-title">审查轨迹</h2>
+      <p id="trace-sub" class="drawer-sub"></p>
+    </div>
+    <button id="btn-close-trace" class="icon-btn" type="button" aria-label="关闭审查轨迹">×</button>
+  </div>
+  <div id="trace-body" class="drawer-body trace-body"></div>
 </aside>
 
 <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
