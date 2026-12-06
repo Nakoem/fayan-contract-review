@@ -19,6 +19,18 @@
 
 首次使用必须创建本机工作区并配置自己的模型 Key。合同原文只会发送给你选择的模型服务商；其余数据留在本机浏览器。
 
+## 界面预览
+
+| 工作台 | 合同审查 |
+|:---:|:---:|
+| ![工作台](docs/screenshots/03-workbench.png) | ![合同审查](docs/screenshots/04-review-risks.png) |
+| **合同台账** | **AI 助手** |
+| ![合同台账](docs/screenshots/06-ledger.png) | ![AI 助手](docs/screenshots/08-assistant.png) |
+| **文书起草** | **审批中心** |
+| ![文书起草](docs/screenshots/07-documents.png) | ![审批中心](docs/screenshots/09-approvals.png) |
+
+[查看完整界面预览与功能说明（15 张）→](docs/SCREENSHOTS.md)
+
 ### 本机登录
 
 - 单文件应用没有服务器账号，登录页是「本机工作区锁」：一个本机账号拥有当前浏览器里的全部合同、台账、文书、规则和审批记录
@@ -173,6 +185,7 @@ workbench/
 │  ├─ review.js       人工复核状态：finding 键 / 状态归一化 / 进度统计
 │  ├─ assistant.js    AI 助手：模板 / 模块路由 / 提示词 / Markdown / 修改提案与审批规则
 │  └─ app.js          UI 逻辑
+├─ docs/              最新界面截图与功能说明
 ├─ design/            设计 tokens 与 5 张界面参考截图（不含导出包）
 ├─ vendor/            pdf.js / mammoth（含 LICENSE）
 ├─ build.py           零依赖构建脚本
