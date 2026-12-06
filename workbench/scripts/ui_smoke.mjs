@@ -163,6 +163,8 @@ const MOCK = String.raw`(() => {
 const TEST_USER = "Nakko";
 const TEST_PASSWORD = "wb-test-pass-123";
 const NEW_PASSWORD = "wb-test-pass-456";
+const NEW_ACCOUNT_USER = "接手用户";
+const NEW_ACCOUNT_PASSWORD = "wb-new-pass-789";
 const RECOVERY_RE = /^[A-HJ-NP-Z2-9]{4}(?:-[A-HJ-NP-Z2-9]{4}){3}$/;
 
 async function setInput(cdp, selector, value) {
@@ -2418,6 +2420,88 @@ async function main() {
     await submitAuth(cdp, "#auth-login-form");
     await waitForWorkbench(cdp);
     ok("恢复后的新密码可登录", (await cdp.eval(`window.__WB_READY__ === true`)) === true);
+
+    // ── 登录页创建新工作区：清空旧账号与业务数据 ──
+    await logout(cdp);
+    await cdp.eval(`document.querySelector("#auth-new-link").click(); true`);
+    await waitFor(cdp, `!document.querySelector("#auth-new").classList.contains("hidden")`, 5000);
+    const newPanel = await cdp.eval(`({
+      current: document.querySelector("#auth-new-current").textContent,
+      warning: document.querySelector("#auth-new").textContent,
+      disabled: document.querySelector("#btn-auth-new").disabled,
+      loginHidden: document.querySelector("#auth-login").classList.contains("hidden")
+    })`);
+    ok(
+      "登录页可打开新建工作区",
+      newPanel.current === TEST_USER && newPanel.loginHidden &&
+        newPanel.disabled && newPanel.warning.indexOf("清空") >= 0,
+      JSON.stringify(newPanel)
+    );
+
+    await setInput(cdp, "#auth-new-user", NEW_ACCOUNT_USER);
+    await setInput(cdp, "#auth-new-pass", NEW_ACCOUNT_PASSWORD);
+    await setInput(cdp, "#auth-new-confirm", NEW_ACCOUNT_PASSWORD);
+    ok(
+      "新建工作区需确认清空",
+      (await cdp.eval(`document.querySelector("#btn-auth-new").disabled`)) === true
+    );
+    await cdp.eval(`document.querySelector("#auth-new-ack").click(); true`);
+    ok(
+      "勾选确认后可创建",
+      (await cdp.eval(`document.querySelector("#btn-auth-new").disabled`)) === false
+    );
+
+    await cdp.eval(`(() => {
+      window.confirm = () => true;
+      document.querySelector("#btn-auth-new").click();
+      return true;
+    })()`);
+    await waitFor(cdp, `!document.querySelector("#auth-code").classList.contains("hidden")`, 20000);
+    const thirdCode = (await cdp.eval(`document.querySelector("#auth-recovery-code").textContent.trim()`)) || "";
+    ok(
+      "新建账号后展示新恢复码",
+      RECOVERY_RE.test(thirdCode) && thirdCode !== secondCode,
+      thirdCode
+    );
+    const newAccountState = await cdp.eval(`(async () => ({
+      account: await WB.Auth.getAccount(),
+      reviews: (await WB.listReviews()).length,
+      ledger: (await WB.listLedger()).length,
+      drafts: (await WB.listDocDrafts()).length,
+      attachments: (await WB.Attachments.listAll()).length,
+      ready: window.__WB_READY__ === true
+    }))()`);
+    ok(
+      "新建账号清空旧工作区",
+      newAccountState.account && newAccountState.account.username === NEW_ACCOUNT_USER &&
+        newAccountState.reviews === 0 && newAccountState.ledger === 0 &&
+        newAccountState.drafts === 0 && newAccountState.attachments === 0 && !newAccountState.ready,
+      JSON.stringify(newAccountState)
+    );
+
+    await cdp.eval(`document.querySelector("#auth-code-confirm").click(); true`);
+    await cdp.eval(`document.querySelector("#btn-auth-code-continue").click(); true`);
+    await waitForWorkbench(cdp);
+    const newAccountUi = await cdp.eval(`({
+      owner: document.querySelector("#workspace-owner").textContent,
+      avatar: document.querySelector("#workspace-avatar").textContent
+    })`);
+    ok(
+      "新账号进入工作区并更新头像",
+      newAccountUi.owner.indexOf(NEW_ACCOUNT_USER) >= 0 &&
+        newAccountUi.avatar === Array.from(NEW_ACCOUNT_USER)[0],
+      JSON.stringify(newAccountUi)
+    );
+
+    await logout(cdp);
+    await setInput(cdp, "#auth-login-user", NEW_ACCOUNT_USER);
+    await setInput(cdp, "#auth-login-pass", NEW_ACCOUNT_PASSWORD);
+    await submitAuth(cdp, "#auth-login-form");
+    await waitForWorkbench(cdp);
+    ok(
+      "新账号密码可重新登录",
+      (await cdp.eval(`document.querySelector("#workspace-owner").textContent`)).indexOf(NEW_ACCOUNT_USER) >= 0
+    );
 
     await logout(cdp);
     await cdp.eval(`document.querySelector("#auth-forgot").click(); true`);

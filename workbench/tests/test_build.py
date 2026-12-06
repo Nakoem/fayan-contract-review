@@ -211,6 +211,9 @@ def test_login_gate_embedded(html):
     assert 'id="btn-logout"' in html
     assert "本机验证" in html
     assert "恢复码" in html
+    assert 'id="auth-new"' in html
+    assert 'id="btn-auth-new"' in html
+    assert "submitNewWorkspace" in html
 
 
 def test_sidebar_account_embedded(html):

@@ -8,7 +8,7 @@
 [![Vanilla JS](https://img.shields.io/badge/frontend-vanilla%20JS-4E7A4E)](workbench/src/app.js)
 [![WebCrypto](https://img.shields.io/badge/auth-WebCrypto%20PBKDF2-5F7F55)](workbench/src/auth.js)
 [![IndexedDB](https://img.shields.io/badge/storage-IndexedDB-214C40)](workbench/src/storage.js)
-[![Tests](https://img.shields.io/badge/tests-66%20pytest%20%2B%20158%20UI-9DB58A)](#测试)
+[![Tests](https://img.shields.io/badge/tests-66%20pytest%20%2B%20165%20UI-9DB58A)](#测试)
 [![License](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 
 ![合同工作台首页](workbench/docs/screenshots/03-workbench.png)
@@ -65,8 +65,32 @@
 - 创建时展示一次 16 位恢复码；忘记密码可用恢复码重设，业务数据保留
 - 登录会话存 `sessionStorage`，刷新保持，关闭标签页失效
 - 登录成功前不加载合同、台账、文书或审批记录
-- 恢复码也丢失时，只能输入 `RESET` 清空本机工作区，账号与业务数据一起删除
+- 恢复码也丢失时，只能清空本机工作区重建：登录页「创建新的本机工作区」或恢复页输入 `RESET`，账号、合同、台账、文书、规则、审批记录、设置和 API Key 一起删除
+- 登录页的「创建新的本机工作区」是替换当前工作区，不是保留旧数据的第二账号；这是单账号数据模型的边界，界面上会明确提示
 - 这是本机访问锁，不是服务器鉴权；不防开发者工具和本机磁盘访问，登录页已明确写明
+
+### 数据存在哪里
+
+工作台没有云端数据库，数据只存在**打开它的那台电脑的浏览器**里，不跟着 `index.html` 文件走：
+
+| 数据 | 存储位置 |
+|:---|:---|
+| 设置、API Key、审查规则、文书草稿、人工复核状态、审批日志 | IndexedDB `contract-workbench` 的 `settings` store |
+| 当前审查 | IndexedDB `contract-workbench` 的 `current` |
+| 历史审查 | IndexedDB `contract-workbench` 的 `reviews` |
+| 合同台账 | IndexedDB `contract-workbench` 的 `ledger` |
+| 合同附件、付款凭证等文件 | 独立 IndexedDB `contract-workbench-files` |
+| 本机账号、密码哈希、恢复码哈希 | 独立 IndexedDB `contract-workbench-auth` |
+| 登录状态 | `sessionStorage` 的 `contract-workbench-auth-session` |
+| 本地降级 / 兼容副本（部分数据会同步一份） | `localStorage` 中 `contract-workbench:` 开头的键 |
+
+工作台是单文件版，不连 MySQL / Redis；只有送审文本和你主动触发的 OCR 图片会发给你选择的模型服务商。
+
+- **换电脑不会自动同步**：另一台电脑打开同一个文件时，会创建它自己的本机账号，数据写在那台电脑的浏览器里。两台电脑的账号、恢复码、合同和台账互不相通。
+- **换浏览器 / 浏览器配置 / 无痕模式**：也是独立存储；清站点数据、清浏览器缓存或换设备前，请先导出 JSON 备份。
+- **迁移数据**：旧电脑登录 → 设置 → 导出 JSON；新电脑创建账号 → 登录 → 导入 JSON。备份不含 API Key 和附件文件，需要重新填 Key、手动拷贝并重新挂附件。
+- **API Key 没有额外加密**，存在本机 `settings` 里；本机登录锁只防随手打开，不防开发者工具。
+- 可以在 Chrome / Edge 的 `F12` → `Application` → `Storage` 中查看上述 IndexedDB 和 `localStorage`。
 
 ---
 
@@ -118,7 +142,7 @@ python workbench/build.py
 # 66 个 pytest 逻辑 / 构建测试
 python -m pytest workbench/tests -q
 
-# 158 项真 Chrome UI 冒烟（含登录、审查、台账、文书、AI 审批）
+# 165 项真 Chrome UI 冒烟（含登录、新建工作区、审查、台账、文书、AI 审批）
 node workbench/scripts/ui_smoke.mjs
 ```
 

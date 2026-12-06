@@ -10,6 +10,7 @@
   const BUSY_LABELS = {
     setup: ["创建工作区", "创建中…"],
     login: ["登 录", "登录中…"],
+    new: ["清空并创建新工作区", "正在创建…"],
     recover: ["重设密码", "正在重设…"],
     reset: ["确认清空本机工作区", "正在清空…"],
   };
@@ -51,6 +52,11 @@
     refs.loginBtn.disabled = blocked || busy ||
       !normalizeUsername(refs.loginUser.value) ||
       !refs.loginPass.value;
+    refs.newBtn.disabled = blocked || busy ||
+      !normalizeUsername(refs.newUser.value) ||
+      !refs.newPass.value ||
+      !refs.newConfirm.value ||
+      !refs.newAck.checked;
     refs.recoverBtn.disabled = blocked || busy ||
       !refs.recoverCode.value.trim() ||
       !refs.recoverPass.value ||
@@ -82,6 +88,7 @@
     [
       ["setup", refs.setupPanel],
       ["login", refs.loginPanel],
+      ["new", refs.newPanel],
       ["code", refs.codePanel],
       ["recover", refs.recoverPanel],
       ["reset", refs.resetPanel],
@@ -350,12 +357,108 @@
     refs.recoverCode.focus();
   }
 
+  function openNewWorkspace() {
+    if (busy || blocked || !account) return;
+    refs.newUser.value = "";
+    refs.newPass.value = "";
+    refs.newConfirm.value = "";
+    refs.newAck.checked = false;
+    refs.newCurrent.textContent = account.username;
+    showPanel("new");
+    refs.newUser.focus();
+  }
+
   function openReset() {
     if (busy) return;
     refs.resetInput.value = "";
     showPanel("reset");
     refs.resetInput.focus();
     sync();
+  }
+
+  function clearAuthFields() {
+    refs.setupUser.value = "";
+    refs.setupPass.value = "";
+    refs.setupConfirm.value = "";
+    refs.loginUser.value = "";
+    refs.loginPass.value = "";
+    refs.newUser.value = "";
+    refs.newPass.value = "";
+    refs.newConfirm.value = "";
+    refs.newAck.checked = false;
+    refs.recoverCode.value = "";
+    refs.recoverPass.value = "";
+    refs.recoverConfirm.value = "";
+  }
+
+  async function clearLocalWorkspace() {
+    if (WB.Attachments && WB.Attachments.clearAll) await WB.Attachments.clearAll();
+    await WB.clearAllData();
+    await WB.Auth.deleteAccount();
+    WB.Auth.clearSession();
+    account = null;
+    pendingRecoveryCode = "";
+    refs.code.textContent = "";
+  }
+
+  async function submitNewWorkspace(event) {
+    event.preventDefault();
+    if (busy || blocked || !account) return;
+    const username = normalizeUsername(refs.newUser.value);
+    const password = refs.newPass.value;
+    const usernameError = WB.Auth.validateUsername(username);
+    if (usernameError) { showError(usernameError); refs.newUser.focus(); return; }
+    const passwordError = WB.Auth.validatePassword(password);
+    if (passwordError) { showError(passwordError); refs.newPass.focus(); return; }
+    if (password !== refs.newConfirm.value) {
+      showError("两次输入的密码不一致");
+      refs.newConfirm.focus();
+      return;
+    }
+    if (!refs.newAck.checked) {
+      showError("请先确认清空当前工作区");
+      refs.newAck.focus();
+      return;
+    }
+    const confirmed = root.confirm(
+      "确认清空当前本机工作区并创建新账号？旧账号、合同、台账、文书、设置和 API Key 都无法恢复。"
+    );
+    if (!confirmed) return;
+
+    setBusy(true, "new");
+    showError("");
+    let created = null;
+    let cleared = false;
+    try {
+      await clearLocalWorkspace();
+      cleared = true;
+      created = await WB.Auth.createAccount(username, password);
+    } catch (err) {
+      if (/已存在/.test(String((err && err.message) || ""))) {
+        await boot();
+        showError("本机账号已存在，请直接登录");
+        return;
+      }
+      if (cleared) {
+        refs.setupUser.value = username;
+        refs.setupPass.value = "";
+        refs.setupConfirm.value = "";
+        showPanel("setup");
+        showError("旧工作区已清空，但新账号创建失败，请重新创建");
+        refs.setupUser.focus();
+        return;
+      }
+      showError(readableError(err, "创建新工作区失败，请关闭其他标签页后重试"));
+    } finally {
+      setBusy(false);
+    }
+    if (!created) return;
+    account = created.record;
+    applyAccount(account);
+    refs.newPass.value = "";
+    refs.newConfirm.value = "";
+    refs.newAck.checked = false;
+    showRecoveryCode(created.recoveryCode);
   }
 
   async function resetWorkspace() {
@@ -367,21 +470,8 @@
     setBusy(true, "reset");
     showError("");
     try {
-      if (WB.Attachments && WB.Attachments.clearAll) await WB.Attachments.clearAll();
-      await WB.clearAllData();
-      await WB.Auth.deleteAccount();
-      WB.Auth.clearSession();
-      account = null;
-      pendingRecoveryCode = "";
-      refs.code.textContent = "";
-      refs.setupUser.value = "";
-      refs.setupPass.value = "";
-      refs.setupConfirm.value = "";
-      refs.loginUser.value = "";
-      refs.loginPass.value = "";
-      refs.recoverCode.value = "";
-      refs.recoverPass.value = "";
-      refs.recoverConfirm.value = "";
+      await clearLocalWorkspace();
+      clearAuthFields();
       await boot();
       refs.setupUser.focus();
     } catch (err) {
@@ -394,8 +484,15 @@
   function bind() {
     refs.setupForm.addEventListener("submit", submitSetup);
     refs.loginForm.addEventListener("submit", submitLogin);
+    refs.newForm.addEventListener("submit", submitNewWorkspace);
     refs.recoverForm.addEventListener("submit", submitRecover);
     refs.forgotBtn.addEventListener("click", openRecover);
+    refs.newLink.addEventListener("click", openNewWorkspace);
+    refs.newCancel.addEventListener("click", () => {
+      showPanel("login");
+      refs.loginPass.focus();
+    });
+    refs.newAck.addEventListener("change", sync);
     refs.backLogin.addEventListener("click", () => {
       showPanel("login");
       refs.loginPass.focus();
@@ -417,6 +514,7 @@
 
     [refs.setupUser, refs.setupPass, refs.setupConfirm,
       refs.loginUser, refs.loginPass,
+      refs.newUser, refs.newPass, refs.newConfirm,
       refs.recoverCode, refs.recoverPass, refs.recoverConfirm].forEach((input) => {
       input.addEventListener("input", sync);
     });
@@ -440,11 +538,13 @@
     refs.error = $("#auth-error");
     refs.setupPanel = $("#auth-setup");
     refs.loginPanel = $("#auth-login");
+    refs.newPanel = $("#auth-new");
     refs.codePanel = $("#auth-code");
     refs.recoverPanel = $("#auth-recover");
     refs.resetPanel = $("#auth-reset");
     refs.setupForm = $("#auth-setup-form");
     refs.loginForm = $("#auth-login-form");
+    refs.newForm = $("#auth-new-form");
     refs.recoverForm = $("#auth-recover-form");
     refs.setupUser = $("#auth-setup-user");
     refs.setupPass = $("#auth-setup-pass");
@@ -453,6 +553,14 @@
     refs.loginUser = $("#auth-login-user");
     refs.loginPass = $("#auth-login-pass");
     refs.loginBtn = $("#btn-auth-login");
+    refs.newUser = $("#auth-new-user");
+    refs.newPass = $("#auth-new-pass");
+    refs.newConfirm = $("#auth-new-confirm");
+    refs.newAck = $("#auth-new-ack");
+    refs.newBtn = $("#btn-auth-new");
+    refs.newCurrent = $("#auth-new-current");
+    refs.newLink = $("#auth-new-link");
+    refs.newCancel = $("#auth-new-cancel");
     refs.code = $("#auth-recovery-code");
     refs.codeConfirm = $("#auth-code-confirm");
     refs.codeContinue = $("#btn-auth-code-continue");

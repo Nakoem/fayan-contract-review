@@ -231,6 +231,12 @@ def check() -> int:
         ("含本机登录", 'id="auth-screen"' in html and "WB.Auth" in html and "WB.AuthUI" in html),
         ("登录前隐藏工作区", 'class="app hidden"' in html),
         ("含侧栏时间与退出", 'id="sidebar-time"' in html and 'id="btn-sidebar-logout"' in html),
+        (
+            "含新建工作区",
+            'id="auth-new"' in html
+            and 'id="btn-auth-new"' in html
+            and "submitNewWorkspace" in html,
+        ),
     ]
     for name, passed in checks:
         print(f"[check] {'✓' if passed else '✗'} {name}")

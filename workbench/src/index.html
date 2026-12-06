@@ -75,10 +75,53 @@
         </label>
         <div class="auth-inline-links">
           <button id="auth-forgot" class="auth-link" type="button">忘记密码？使用恢复码</button>
+          <button id="auth-new-link" class="auth-link" type="button">创建新的本机工作区</button>
         </div>
         <button id="btn-auth-login" class="btn btn-primary auth-submit" type="submit">登 录</button>
       </form>
       <p class="auth-foot-note">登录后仅在本机读取工作区数据 · 本机验证不替代服务器鉴权</p>
+    </section>
+
+    <section id="auth-new" class="auth-panel hidden">
+      <div class="auth-panel-head">
+        <h2>创建新的本机工作区</h2>
+        <p>当前浏览器只保留一个本机账号。新建会先清空当前账号和全部业务数据。</p>
+      </div>
+      <div class="auth-reset-warning">
+        当前账号 <b id="auth-new-current">本机用户</b> 和全部业务数据都会被删除。如果还登得进去，请先登录并在设置里导出 JSON 备份；清空后合同、台账、文书、规则、审批记录、设置和 API Key 都无法恢复，恢复码也会失效。
+      </div>
+      <form id="auth-new-form" class="auth-form">
+        <label class="auth-field">
+          <span>新用户名</span>
+          <div class="auth-input">
+            <span data-icon="user" aria-hidden="true"></span>
+            <input id="auth-new-user" type="text" maxlength="32" autocomplete="username" placeholder="例如：Nakko">
+          </div>
+        </label>
+        <label class="auth-field">
+          <span>新密码</span>
+          <div class="auth-input">
+            <span data-icon="lock" aria-hidden="true"></span>
+            <input id="auth-new-pass" type="password" maxlength="128" autocomplete="new-password" placeholder="至少 8 位">
+            <button class="auth-reveal" type="button" data-auth-toggle="auth-new-pass">显示</button>
+          </div>
+        </label>
+        <label class="auth-field">
+          <span>确认新密码</span>
+          <div class="auth-input">
+            <span data-icon="lock" aria-hidden="true"></span>
+            <input id="auth-new-confirm" type="password" maxlength="128" autocomplete="new-password" placeholder="再输入一次">
+          </div>
+        </label>
+        <label class="auth-check">
+          <input id="auth-new-ack" type="checkbox">
+          <span>我确认清空当前工作区，并创建新的本机账号</span>
+        </label>
+        <button id="btn-auth-new" class="btn btn-primary auth-submit auth-danger-button" type="submit" disabled>清空并创建新工作区</button>
+      </form>
+      <div class="auth-inline-links">
+        <button id="auth-new-cancel" class="auth-link" type="button">取消，返回登录</button>
+      </div>
     </section>
 
     <section id="auth-code" class="auth-panel hidden">
