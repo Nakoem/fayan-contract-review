@@ -119,6 +119,77 @@ export async function reloadPage(cdp, readyExpression = `document.readyState ===
   );
 }
 
+export const DEFAULT_TEST_ACCOUNT = Object.freeze({
+  username: "验收用户",
+  password: "wb-test-password-123",
+});
+
+/** 首次运行创建本机账号并确认恢复码；已有账号则登录。测试脚本共用。 */
+export async function ensureAuthenticated(cdp, options = {}) {
+  const username = options.username || DEFAULT_TEST_ACCOUNT.username;
+  const password = options.password || DEFAULT_TEST_ACCOUNT.password;
+  if (await cdp.eval(`window.__WB_READY__ === true`).catch(() => false)) {
+    return { username, password, created: false };
+  }
+  await waitFor(
+    cdp,
+    `document.readyState === "complete" && (
+      window.__WB_READY__ === true ||
+      !document.querySelector("#auth-setup").classList.contains("hidden") ||
+      !document.querySelector("#auth-login").classList.contains("hidden")
+    )`,
+    15000
+  );
+  if (await cdp.eval(`window.__WB_READY__ === true`)) {
+    return { username, password, created: false };
+  }
+
+  const state = await cdp.eval(`({
+    setup: !document.querySelector("#auth-setup").classList.contains("hidden"),
+    login: !document.querySelector("#auth-login").classList.contains("hidden")
+  })`);
+  const setValue = async (selector, value) => {
+    await cdp.eval(`(() => {
+      const el = document.querySelector(${JSON.stringify(selector)});
+      const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set;
+      setter.call(el, ${JSON.stringify(value)});
+      el.dispatchEvent(new Event("input", { bubbles: true }));
+      return true;
+    })()`);
+  };
+
+  if (state.setup) {
+    await setValue("#auth-setup-user", username);
+    await setValue("#auth-setup-pass", password);
+    await setValue("#auth-setup-confirm", password);
+    await cdp.eval(`document.querySelector("#auth-setup-form").requestSubmit(); true`);
+    await waitFor(cdp, `!document.querySelector("#auth-code").classList.contains("hidden")`, 30000);
+    await cdp.eval(`(() => {
+      document.querySelector("#auth-code-confirm").click();
+      document.querySelector("#btn-auth-code-continue").click();
+      return true;
+    })()`);
+    await waitFor(cdp, `window.__WB_READY__ === true && document.querySelectorAll(".sample-chip").length === 6`, 30000);
+    return { username, password, created: true };
+  }
+
+  if (!state.login) throw new Error("登录页未进入可操作状态");
+  await setValue("#auth-login-user", username);
+  await setValue("#auth-login-pass", password);
+  await cdp.eval(`document.querySelector("#auth-login-form").requestSubmit(); true`);
+  await waitFor(
+    cdp,
+    `window.__WB_READY__ === true || !document.querySelector("#auth-error").classList.contains("hidden")`,
+    30000
+  );
+  const error = await cdp.eval(
+    `document.querySelector("#auth-error").classList.contains("hidden") ? "" : document.querySelector("#auth-error").textContent`
+  );
+  if (error) throw new Error("本机登录失败：" + error);
+  await waitFor(cdp, `window.__WB_READY__ === true && document.querySelectorAll(".sample-chip").length === 6`, 30000);
+  return { username, password, created: false };
+}
+
 export async function screenshot(cdp, outPath) {
   const s = await cdp.send("Page.captureScreenshot", { format: "png" });
   fs.writeFileSync(outPath, Buffer.from(s.result.data, "base64"));

@@ -50,6 +50,8 @@ SCRIPT_ORDER = [
     "pipeline.js",
     "docx.js",
     "storage.js",
+    "auth.js",
+    "login.js",
     "attachments.js",
     "rule_pack.js",
     "rule_store.js",
@@ -226,6 +228,9 @@ def check() -> int:
         ("含材料分类", 'id="attachment-filter"' in html and "CATEGORIES" in html),
         ("含 AI 助手", 'id="view-assistant"' in html and "WB.Assistant" in html),
         ("含审批中心", 'id="view-approvals"' in html and "validateProposal" in html),
+        ("含本机登录", 'id="auth-screen"' in html and "WB.Auth" in html and "WB.AuthUI" in html),
+        ("登录前隐藏工作区", 'class="app hidden"' in html),
+        ("含侧栏时间与退出", 'id="sidebar-time"' in html and 'id="btn-sidebar-logout"' in html),
     ]
     for name, passed in checks:
         print(f"[check] {'✓' if passed else '✗'} {name}")

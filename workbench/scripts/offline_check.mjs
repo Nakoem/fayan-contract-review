@@ -6,7 +6,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { launchBrowser, waitFor, reloadPage } from "./lib.mjs";
+import { launchBrowser, reloadPage, ensureAuthenticated } from "./lib.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const INDEX = path.join(path.resolve(__dirname, ".."), "dist", "index.html");
@@ -15,7 +15,7 @@ async function main() {
   if (!fs.existsSync(INDEX)) throw new Error("dist/index.html 不存在，请先运行 python workbench/build.py");
   const browser = await launchBrowser({ url: pathToFileURL(INDEX).href, prefix: "wb-offline" });
   try {
-    await waitFor(browser.cdp, `document.readyState === "complete" && window.__WB_READY__ === true && document.querySelectorAll(".sample-chip").length === 6`);
+    await ensureAuthenticated(browser.cdp);
     await browser.cdp.send("Network.enable");
     await browser.cdp.send("Network.emulateNetworkConditions", {
       offline: true, latency: 0, downloadThroughput: 0, uploadThroughput: 0,

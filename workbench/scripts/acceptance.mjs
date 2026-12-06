@@ -18,7 +18,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { launchBrowser, waitFor, screenshot, loadEnv, sleep, reloadPage } from "./lib.mjs";
+import { launchBrowser, waitFor, screenshot, loadEnv, sleep, reloadPage, ensureAuthenticated } from "./lib.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const WB_DIR = path.resolve(__dirname, "..");
@@ -67,7 +67,7 @@ async function main() {
     });
     const cdp = browser.cdp;
 
-    await waitFor(cdp, `document.readyState === "complete" && window.__WB_READY__ === true && document.querySelectorAll(".sample-chip").length === 6`);
+    await ensureAuthenticated(cdp);
 
     console.log(`服务商：${providerKey} · 模型：${provider.model}`);
     console.log("写入测试配置……");

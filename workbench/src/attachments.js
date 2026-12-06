@@ -216,6 +216,17 @@
     }).catch(() => false);
   }
 
+  function clearAll() {
+    return openDB().then((db) => new Promise((resolve, reject) => {
+      const tx = db.transaction(["meta", "files"], "readwrite");
+      tx.objectStore("meta").clear();
+      tx.objectStore("files").clear();
+      tx.oncomplete = () => resolve(true);
+      tx.onerror = () => reject(tx.error || new Error("附件清空失败"));
+      tx.onabort = () => reject(tx.error || new Error("附件清空已中止"));
+    }));
+  }
+
   /** 清理不属于任何现存台账记录的附件（导入备份后调用）。 */
   function prune(validEntryIds) {
     const valid = new Set((validEntryIds || []).map((id) => String(id)));
@@ -247,6 +258,7 @@
     getBlob,
     remove,
     removeEntry,
+    clearAll,
     prune,
   };
 })(globalThis);

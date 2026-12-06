@@ -25,6 +25,8 @@
     trash: '<path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/><path d="M10 11v5M14 11v5"/>',
     assistant: '<path d="M4 5.5A1.5 1.5 0 0 1 5.5 4h13A1.5 1.5 0 0 1 20 5.5v9a1.5 1.5 0 0 1-1.5 1.5H10l-4.5 4v-4H5.5A1.5 1.5 0 0 1 4 14.5z"/><path d="M8 9h8M8 12h5"/>',
     approval: '<path d="M12 3l7 3v6c0 4.2-2.9 7.4-7 9-4.1-1.6-7-4.8-7-9V6z"/><path d="m9 12 2 2 4-4"/>',
+    user: '<circle cx="12" cy="8" r="3.5"/><path d="M5 20c.8-4 3.2-6 7-6s6.2 2 7 6"/>',
+    lock: '<rect x="5" y="10" width="14" height="10" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/>',
   };
 
   const STEPS = [
@@ -132,12 +134,36 @@
   const ui = {};
   let beamMark = null;
   let beamResizeTimer = null;
+  let sidebarClockTimer = null;
 
-  document.addEventListener("DOMContentLoaded", init);
+  document.addEventListener("DOMContentLoaded", boot);
 
-  async function init() {
+  async function boot() {
     cacheUI();
     injectIcons();
+    const screen = $("#auth-screen");
+    const error = $("#auth-error");
+    if (WB.AuthUI) {
+      try {
+        return await WB.AuthUI.mount({ onAuthenticated: initWorkbench });
+      } catch (err) {
+        if (screen) screen.classList.remove("hidden");
+        if (error) {
+          error.textContent = "登录模块初始化失败，请刷新页面重试";
+          error.classList.remove("hidden");
+        }
+        return;
+      }
+    }
+    // 登录模块缺失时失败关闭，绝不绕过入口锁直接加载业务数据。
+    if (screen) screen.classList.remove("hidden");
+    if (error) {
+      error.textContent = "登录模块未加载，请重新构建后再打开";
+      error.classList.remove("hidden");
+    }
+  }
+
+  async function initWorkbench() {
     state.settings = await WB.loadSettings();
     const [history, ledger] = await Promise.all([WB.listReviews(), WB.listLedger()]);
     state.history = history;
@@ -165,6 +191,7 @@
     renderAssistantTemplates();
     updateApprovalBadge();
     bindEvents();
+    startSidebarClock();
     updateModelStatus();
 
     const saved = await WB.loadCurrent();
@@ -411,6 +438,22 @@
       el.innerHTML = svg;
       el.classList.add("icon");
     });
+  }
+
+  function startSidebarClock() {
+    const timeEl = $("#sidebar-time");
+    const dateEl = $("#sidebar-date");
+    if (!timeEl || !dateEl) return;
+    const weekdays = ["周日", "周一", "周二", "周三", "周四", "周五", "周六"];
+    const pad = (n) => String(n).padStart(2, "0");
+    if (sidebarClockTimer) clearTimeout(sidebarClockTimer);
+    const tick = () => {
+      const now = new Date();
+      timeEl.textContent = `${pad(now.getHours())}:${pad(now.getMinutes())}:${pad(now.getSeconds())}`;
+      dateEl.textContent = `${now.getFullYear()}年${pad(now.getMonth() + 1)}月${pad(now.getDate())}日 ${weekdays[now.getDay()]}`;
+      sidebarClockTimer = setTimeout(tick, 1000 - (Date.now() % 1000));
+    };
+    tick();
   }
 
   // ═════════════ 初始化数据 ═════════════
@@ -1422,6 +1465,13 @@
         else if (btn.dataset.approvalAction === "review") switchView("review");
       });
     }
+    if (ui.assistantThread) {
+      ui.assistantThread.addEventListener("click", (e) => {
+        const btn = e.target.closest("[data-approval-action]");
+        if (!btn) return;
+        if (btn.dataset.approvalAction === "open") switchView("approvals");
+      });
+    }
     if (ui.approvalHistory) {
       ui.approvalHistory.addEventListener("click", (e) => {
         const btn = e.target.closest("[data-approval-undo]");
@@ -1437,6 +1487,11 @@
     $("#set-provider").addEventListener("change", onProviderChange);
     $("#btn-toggle-key").addEventListener("click", toggleKeyVisibility);
     $("#btn-save-settings").addEventListener("click", saveSettings);
+    if (WB.AuthUI) {
+      [$("#btn-logout"), $("#btn-sidebar-logout")].forEach((button) => {
+        if (button) button.addEventListener("click", () => WB.AuthUI.logout());
+      });
+    }
     $("#btn-backup-export").addEventListener("click", exportBackup);
     $("#btn-backup-import").addEventListener("click", () => $("#backup-input").click());
     $("#backup-input").addEventListener("change", () => {

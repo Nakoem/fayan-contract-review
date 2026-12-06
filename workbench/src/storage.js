@@ -144,6 +144,19 @@
     );
   }
 
+  // 多 store 共用一个事务：任何一个清空失败，整笔回滚，避免“只清了一半”。
+  function idbClearStores(stores) {
+    return openDB().then(
+      (db) => new Promise((resolve, reject) => {
+        const tx = db.transaction(stores, "readwrite");
+        stores.forEach((store) => tx.objectStore(store).clear());
+        tx.oncomplete = () => resolve(true);
+        tx.onerror = () => reject(tx.error || new Error("IndexedDB clear failed"));
+        tx.onabort = () => reject(tx.error || new Error("IndexedDB clear aborted"));
+      })
+    );
+  }
+
   // 只有浏览器完全没有 IndexedDB 时，删除 / 清空才走 LS 兜底；
   // 被旧标签页阻塞或事务失败时旧库还在，报成功会“刷新后复活”。
   async function canFallbackToLs() {
@@ -624,4 +637,27 @@
   WB.listLedger = () => listRecords("ledger", "ledger");
   WB.deleteLedgerEntry = (id) => deleteRecord("ledger", "ledger", id);
   WB.replaceLedger = (list) => replaceRecords("ledger", "ledger", list);
+
+  // 清空本机业务数据（设置 / 当前审查 / 审查历史 / 台账 / 文书草稿 / 规则 / 审批日志）。
+  // 只用于“恢复码也丢了”的保底重置；账号库由 auth.js 单独删除。
+  WB.clearAllData = async function () {
+    try {
+      await idbClearStores(["settings", "current", "reviews", "ledger"]);
+    } catch (e) {
+      if (!(await canFallbackToLs())) {
+        throw new Error("本机数据清空失败，请关闭其他标签页后重试");
+      }
+    }
+    try {
+      const keys = [];
+      for (let i = 0; i < root.localStorage.length; i++) {
+        const key = root.localStorage.key(i);
+        if (key && key.indexOf(LS_KEY) === 0) keys.push(key);
+      }
+      keys.forEach((key) => root.localStorage.removeItem(key));
+    } catch (e) {
+      throw new Error("本机缓存清空失败，请检查浏览器存储权限");
+    }
+    return true;
+  };
 })(globalThis);

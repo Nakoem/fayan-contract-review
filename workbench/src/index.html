@@ -8,7 +8,157 @@
 <!-- BUILD:STYLES -->
 </head>
 <body>
-<div class="app">
+<!-- ═══════════ 本机工作区登录 ═══════════ -->
+<div id="auth-screen" class="auth-screen hidden" aria-label="本机工作区登录">
+  <div class="auth-grid" aria-hidden="true"></div>
+  <div class="auth-card">
+    <div class="auth-brand">
+      <span class="auth-mark" aria-hidden="true"><span data-icon="home"></span></span>
+      <h1>合同工作台</h1>
+      <p>Contract Workbench · 欢迎回来</p>
+    </div>
+    <div id="auth-error" class="auth-error hidden" role="alert"></div>
+
+    <section id="auth-setup" class="auth-panel hidden">
+      <div class="auth-panel-head">
+        <h2>创建本机工作区</h2>
+        <p>第一次使用合同工作台？先给这台电脑设一个访问密码。</p>
+      </div>
+      <form id="auth-setup-form" class="auth-form">
+        <label class="auth-field">
+          <span>用户名</span>
+          <div class="auth-input">
+            <span data-icon="user" aria-hidden="true"></span>
+            <input id="auth-setup-user" type="text" maxlength="32" autocomplete="username" placeholder="例如：Nakko">
+          </div>
+        </label>
+        <label class="auth-field">
+          <span>密码</span>
+          <div class="auth-input">
+            <span data-icon="lock" aria-hidden="true"></span>
+            <input id="auth-setup-pass" type="password" maxlength="128" autocomplete="new-password" placeholder="至少 8 位">
+            <button class="auth-reveal" type="button" data-auth-toggle="auth-setup-pass">显示</button>
+          </div>
+        </label>
+        <label class="auth-field">
+          <span>确认密码</span>
+          <div class="auth-input">
+            <span data-icon="lock" aria-hidden="true"></span>
+            <input id="auth-setup-confirm" type="password" maxlength="128" autocomplete="new-password" placeholder="再输入一次">
+          </div>
+        </label>
+        <button id="btn-auth-setup" class="btn btn-primary auth-submit" type="submit">创建工作区</button>
+      </form>
+      <p class="auth-foot-note">账号只保存在这台电脑 · 不创建云端账号</p>
+    </section>
+
+    <section id="auth-login" class="auth-panel hidden">
+      <div class="auth-panel-head">
+        <h2>登录本机工作区</h2>
+        <p>合同和台账都留在这台电脑上，输入密码继续。</p>
+      </div>
+      <form id="auth-login-form" class="auth-form">
+        <label class="auth-field">
+          <span>用户名</span>
+          <div class="auth-input">
+            <span data-icon="user" aria-hidden="true"></span>
+            <input id="auth-login-user" type="text" maxlength="32" autocomplete="username" placeholder="你的本机用户名">
+          </div>
+        </label>
+        <label class="auth-field">
+          <span>密码</span>
+          <div class="auth-input">
+            <span data-icon="lock" aria-hidden="true"></span>
+            <input id="auth-login-pass" type="password" maxlength="128" autocomplete="current-password" placeholder="输入本机密码">
+            <button class="auth-reveal" type="button" data-auth-toggle="auth-login-pass">显示</button>
+          </div>
+        </label>
+        <div class="auth-inline-links">
+          <button id="auth-forgot" class="auth-link" type="button">忘记密码？使用恢复码</button>
+        </div>
+        <button id="btn-auth-login" class="btn btn-primary auth-submit" type="submit">登 录</button>
+      </form>
+      <p class="auth-foot-note">登录后仅在本机读取工作区数据 · 本机验证不替代服务器鉴权</p>
+    </section>
+
+    <section id="auth-code" class="auth-panel hidden">
+      <div class="auth-panel-head">
+        <h2>保存你的恢复码</h2>
+        <p>忘记密码时，只有这份恢复码能救你。它只显示这一次。</p>
+      </div>
+      <div class="auth-code-box"><code id="auth-recovery-code"></code></div>
+      <div class="auth-code-actions">
+        <button id="btn-auth-copy-code" class="btn btn-ghost btn-mini" type="button">复制恢复码</button>
+        <button id="btn-auth-download-code" class="btn btn-ghost btn-mini" type="button">下载 .txt</button>
+      </div>
+      <label class="auth-check">
+        <input id="auth-code-confirm" type="checkbox">
+        <span>我已保存恢复码，知道弄丢后只能清空本机工作区</span>
+      </label>
+      <button id="btn-auth-code-continue" class="btn btn-primary auth-submit" type="button" disabled>进入工作台</button>
+    </section>
+
+    <section id="auth-recover" class="auth-panel hidden">
+      <div class="auth-panel-head">
+        <h2>用恢复码重设密码</h2>
+        <p>当前账号：<b id="auth-recover-user">本机用户</b> · 恢复后业务数据不变</p>
+      </div>
+      <form id="auth-recover-form" class="auth-form">
+        <label class="auth-field">
+          <span>恢复码</span>
+          <div class="auth-input">
+            <span data-icon="lock" aria-hidden="true"></span>
+            <input id="auth-recover-code" type="text" maxlength="24" autocomplete="one-time-code" placeholder="XXXX-XXXX-XXXX-XXXX">
+          </div>
+        </label>
+        <label class="auth-field">
+          <span>新密码</span>
+          <div class="auth-input">
+            <span data-icon="lock" aria-hidden="true"></span>
+            <input id="auth-recover-pass" type="password" maxlength="128" autocomplete="new-password" placeholder="至少 8 位">
+            <button class="auth-reveal" type="button" data-auth-toggle="auth-recover-pass">显示</button>
+          </div>
+        </label>
+        <label class="auth-field">
+          <span>确认新密码</span>
+          <div class="auth-input">
+            <span data-icon="lock" aria-hidden="true"></span>
+            <input id="auth-recover-confirm" type="password" maxlength="128" autocomplete="new-password" placeholder="再输入一次">
+          </div>
+        </label>
+        <button id="btn-auth-recover" class="btn btn-primary auth-submit" type="submit">重设密码</button>
+      </form>
+      <div class="auth-inline-links">
+        <button id="auth-back-login" class="auth-link" type="button">返回登录</button>
+        <button id="auth-reset-link" class="auth-link auth-link-danger" type="button">恢复码也丢了？</button>
+      </div>
+    </section>
+
+    <section id="auth-reset" class="auth-panel hidden">
+      <div class="auth-panel-head">
+        <h2>清空本机工作区</h2>
+        <p>这是最后的保底。账号、合同、台账、文书、规则和审批记录都会删除。</p>
+      </div>
+      <div class="auth-reset-warning">
+        如果还能打开工作区，请先导出 JSON 备份。清空后只能用之前的备份恢复业务数据。
+      </div>
+      <label class="auth-field">
+        <span>输入 RESET 确认</span>
+        <div class="auth-input">
+          <input id="auth-reset-input" type="text" maxlength="5" autocomplete="off" placeholder="RESET">
+        </div>
+      </label>
+      <button id="btn-auth-reset-confirm" class="btn btn-primary auth-submit auth-danger-button" type="button" disabled>确认清空本机工作区</button>
+      <div class="auth-inline-links">
+        <button id="btn-auth-reset-cancel" class="auth-link" type="button">取消</button>
+      </div>
+    </section>
+
+    <p class="auth-footer">合同工作台 · 个人版</p>
+  </div>
+</div>
+
+<div class="app hidden">
   <div class="body">
     <!-- 侧栏 -->
     <nav class="sidebar" aria-label="主导航">
@@ -27,13 +177,12 @@
         </div>
       </div>
 
-      <div class="workspace-card" aria-label="本机工作区">
-        <span class="workspace-avatar" aria-hidden="true">本</span>
+      <div class="workspace-card sidebar-clock" aria-label="当前时间">
+        <span class="sidebar-clock-icon" data-icon="clock" aria-hidden="true"></span>
         <span class="workspace-text">
-          <b>本机工作区</b>
-          <em>个人版 · 数据只存本机</em>
+          <b id="sidebar-time">--:--:--</b>
+          <em id="sidebar-date">----年--月--日</em>
         </span>
-        <span class="workspace-dot" title="本地运行" aria-hidden="true"></span>
       </div>
 
       <div class="side-search">
@@ -90,9 +239,19 @@
         <span class="nav-icon" data-icon="settings"></span><span>设置</span>
       </button>
 
-      <div class="sidebar-foot">
-        <p class="privacy-line">合同不出本机</p>
-        <p class="privacy-sub">原文只发给你自己选的模型；AI 辅助结果，不构成法律意见。</p>
+      <div class="sidebar-account">
+        <div class="workspace-card" aria-label="本机工作区">
+          <span id="workspace-avatar" class="workspace-avatar" aria-hidden="true">本</span>
+          <span class="workspace-text">
+            <b>本机工作区</b>
+            <em id="workspace-owner">个人版 · 数据只存本机</em>
+          </span>
+          <span class="workspace-dot" title="本地运行" aria-hidden="true"></span>
+        </div>
+        <button id="btn-sidebar-logout" class="sidebar-logout" type="button">
+          <span data-icon="lock" aria-hidden="true"></span>
+          <span>退出登录</span>
+        </button>
       </div>
     </nav>
 
@@ -681,7 +840,7 @@
   </div>
 
   <footer class="statusbar">
-    <span>合同工作台 · V3.4</span>
+    <span>合同工作台 · V3.5</span>
     <span class="statusbar-disclaimer">AI 辅助结果，不构成法律意见</span>
   </footer>
 </div>
@@ -737,6 +896,18 @@
         <button id="btn-backup-export" class="btn btn-ghost btn-mini" type="button">导出备份 .json</button>
         <button id="btn-backup-import" class="btn btn-ghost btn-mini" type="button">导入备份</button>
         <input id="backup-input" class="sr-only" type="file" accept=".json,application/json" tabindex="-1">
+      </div>
+    </div>
+
+    <div class="settings-divider"></div>
+    <div class="field">
+      <span class="field-label">本机账号</span>
+      <div class="auth-account-row">
+        <div>
+          <b id="set-auth-user">本机用户</b>
+          <span>数据只属于这个本机工作区</span>
+        </div>
+        <button id="btn-logout" class="btn btn-ghost btn-mini" type="button">退出登录</button>
       </div>
     </div>
 

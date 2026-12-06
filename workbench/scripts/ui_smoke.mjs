@@ -160,6 +160,51 @@ const MOCK = String.raw`(() => {
   return true;
 })()`;
 
+const TEST_USER = "Nakko";
+const TEST_PASSWORD = "wb-test-pass-123";
+const NEW_PASSWORD = "wb-test-pass-456";
+const RECOVERY_RE = /^[A-HJ-NP-Z2-9]{4}(?:-[A-HJ-NP-Z2-9]{4}){3}$/;
+
+async function setInput(cdp, selector, value) {
+  await cdp.eval(`(() => {
+    const el = document.querySelector(${JSON.stringify(selector)});
+    const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set;
+    setter.call(el, ${JSON.stringify(value)});
+    el.dispatchEvent(new Event("input", { bubbles: true }));
+    return true;
+  })()`);
+}
+
+async function submitAuth(cdp, formSelector) {
+  await cdp.eval(`document.querySelector(${JSON.stringify(formSelector)}).requestSubmit(); true`);
+}
+
+async function logout(cdp) {
+  await cdp.eval(`(() => {
+    window.__wbLogoutMarker = true;
+    window.confirm = () => true;
+    document.querySelector("#btn-sidebar-logout").click();
+    return true;
+  })()`).catch(() => {});
+  await waitFor(
+    cdp,
+    `typeof window.__wbLogoutMarker === "undefined" && document.readyState === "complete" &&
+      window.__WB_READY__ !== true &&
+      !document.querySelector("#auth-screen").classList.contains("hidden") &&
+      !document.querySelector("#auth-login").classList.contains("hidden")`,
+    20000
+  );
+}
+
+async function waitForWorkbench(cdp) {
+  await waitFor(
+    cdp,
+    `window.__WB_READY__ === true && !document.querySelector(".app").classList.contains("hidden") &&
+      document.querySelectorAll(".sample-chip").length === 6`,
+    20000
+  );
+}
+
 async function main() {
   if (!fs.existsSync(INDEX)) throw new Error("dist/index.html 不存在，请先运行 build.py");
   fs.mkdirSync(SHOT_DIR, { recursive: true });
@@ -182,7 +227,114 @@ async function main() {
       console.log(`  截图：${p}`);
     };
 
-    await waitFor(cdp, `document.readyState === "complete" && window.__WB_READY__ === true && document.querySelectorAll(".sample-chip").length === 6`);
+    // ── 登录门禁：首次使用 / 创建 / 恢复码 ──
+    await waitFor(
+      cdp,
+      `document.readyState === "complete" &&
+        !document.querySelector("#auth-screen").classList.contains("hidden") &&
+        !document.querySelector("#auth-setup").classList.contains("hidden")`,
+      15000
+    );
+    const gate = await cdp.eval(`({
+      appHidden: document.querySelector(".app").classList.contains("hidden"),
+      ready: window.__WB_READY__ === true,
+      chips: document.querySelectorAll(".sample-chip").length,
+      setupVisible: !document.querySelector("#auth-setup").classList.contains("hidden"),
+      loginVisible: !document.querySelector("#auth-login").classList.contains("hidden"),
+      submitDisabled: document.querySelector("#btn-auth-setup").disabled
+    })`);
+    ok(
+      "登录前不加载业务数据",
+      gate.appHidden && !gate.ready && gate.chips === 0 && gate.setupVisible && !gate.loginVisible,
+      JSON.stringify(gate)
+    );
+    ok("首次创建按钮空字段禁用", gate.submitDisabled);
+
+    await cdp.send("Emulation.setDeviceMetricsOverride", {
+      width: 390, height: 844, deviceScaleFactor: 1, mobile: true,
+    });
+    const narrow = await cdp.eval(`(() => {
+      const card = document.querySelector("#auth-screen .auth-card").getBoundingClientRect();
+      const input = document.querySelector("#auth-setup-user").getBoundingClientRect();
+      return {
+        viewport: window.innerWidth,
+        cardWidth: card.width,
+        inputWidth: input.width,
+        overflow: document.documentElement.scrollWidth > window.innerWidth + 1,
+        buttonVisible: document.querySelector("#btn-auth-setup").getBoundingClientRect().width > 0
+      };
+    })()`);
+    ok(
+      "登录页窄屏不溢出",
+      !narrow.overflow && narrow.cardWidth <= narrow.viewport - 24 &&
+        narrow.inputWidth > 0 && narrow.buttonVisible,
+      JSON.stringify(narrow)
+    );
+    await cdp.send("Emulation.setDeviceMetricsOverride", {
+      width: 1280, height: 900, deviceScaleFactor: 1, mobile: false,
+    });
+    await sleep(300);
+    await shot("ui-auth-setup.png");
+
+    await setInput(cdp, "#auth-setup-user", TEST_USER);
+    await setInput(cdp, "#auth-setup-pass", TEST_PASSWORD);
+    await setInput(cdp, "#auth-setup-confirm", TEST_PASSWORD + "-different");
+    await submitAuth(cdp, "#auth-setup-form");
+    await waitFor(cdp, `!document.querySelector("#auth-error").classList.contains("hidden")`, 5000);
+    const mismatch = await cdp.eval(`({
+      error: document.querySelector("#auth-error").textContent,
+      codeHidden: document.querySelector("#auth-code").classList.contains("hidden"),
+      ready: window.__WB_READY__ === true
+    })`);
+    ok(
+      "两次密码不一致不写入",
+      mismatch.error.indexOf("不一致") >= 0 && mismatch.codeHidden && !mismatch.ready,
+      mismatch.error
+    );
+
+    await setInput(cdp, "#auth-setup-confirm", TEST_PASSWORD);
+    await submitAuth(cdp, "#auth-setup-form");
+    await waitFor(cdp, `!document.querySelector("#auth-code").classList.contains("hidden")`, 20000);
+    const firstCode = (await cdp.eval(`document.querySelector("#auth-recovery-code").textContent.trim()`)) || "";
+    ok("创建后先展示恢复码", RECOVERY_RE.test(firstCode), firstCode);
+
+    const stored = await cdp.eval(`(async () => {
+      const record = await WB.Auth.getAccount();
+      const text = JSON.stringify(record || {});
+      const ls = JSON.stringify(localStorage);
+      const ss = JSON.stringify(sessionStorage);
+      return {
+        username: record && record.username,
+        keys: record ? Object.keys(record).sort() : [],
+        hasSalts: !!(record && record.salt && record.recoverySalt),
+        plainPassword: text.indexOf(${JSON.stringify(TEST_PASSWORD)}) >= 0 ||
+          ls.indexOf(${JSON.stringify(TEST_PASSWORD)}) >= 0 || ss.indexOf(${JSON.stringify(TEST_PASSWORD)}) >= 0,
+        plainCode: text.indexOf(${JSON.stringify(firstCode)}) >= 0 ||
+          ls.indexOf(${JSON.stringify(firstCode)}) >= 0 || ss.indexOf(${JSON.stringify(firstCode)}) >= 0,
+        sessionBeforeConfirm: sessionStorage.getItem(WB.Auth.SESSION_KEY)
+      };
+    })()`);
+    ok(
+      "账号只存哈希不存明文",
+      stored.username === TEST_USER && stored.hasSalts &&
+        stored.keys.indexOf("password") < 0 && !stored.plainPassword && !stored.plainCode &&
+        stored.sessionBeforeConfirm === null,
+      JSON.stringify(stored)
+    );
+
+    await cdp.eval(`document.querySelector("#auth-code-confirm").click(); true`);
+    await cdp.eval(`document.querySelector("#btn-auth-code-continue").click(); true`);
+    await waitForWorkbench(cdp);
+    const accountUi = await cdp.eval(`({
+      owner: document.querySelector("#workspace-owner").textContent,
+      avatar: document.querySelector("#workspace-avatar").textContent
+    })`);
+    ok("确认恢复码后进入工作区", accountUi.owner.indexOf(TEST_USER) >= 0, accountUi.owner);
+    ok(
+      "本机图标使用用户名首字",
+      accountUi.avatar === TEST_USER.charAt(0),
+      accountUi.avatar
+    );
 
     ok("页面加载", true, await cdp.eval(`document.title`));
     ok("示例合同 6 份", (await cdp.eval(`document.querySelectorAll(".sample-chip").length`)) === 6);
@@ -197,6 +349,45 @@ async function main() {
       "本机工作区呼吸灯",
       workspaceLight.name.indexOf("workspaceBreathe") >= 0 && parseFloat(workspaceLight.duration) > 0,
       JSON.stringify(workspaceLight)
+    );
+
+    const clockOne = await cdp.eval(`({
+      time: document.querySelector("#sidebar-time").textContent,
+      date: document.querySelector("#sidebar-date").textContent
+    })`);
+    await sleep(1100);
+    const clockTwo = await cdp.eval(`document.querySelector("#sidebar-time").textContent`);
+    ok(
+      "侧栏时间精确到秒",
+      /^\d{2}:\d{2}:\d{2}$/.test(clockOne.time) &&
+        /^\d{4}年\d{2}月\d{2}日 周[日一二三四五六]$/.test(clockOne.date) &&
+        clockTwo !== clockOne.time,
+      JSON.stringify({ first: clockOne, second: clockTwo })
+    );
+
+    const sidebarLayout = await cdp.eval(`(() => {
+      const workspace = document.querySelector(".sidebar-account .workspace-card").getBoundingClientRect();
+      const logout = document.querySelector("#btn-sidebar-logout").getBoundingClientRect();
+      const settings = document.querySelector("#btn-settings").getBoundingClientRect();
+      const sidebar = document.querySelector(".sidebar").getBoundingClientRect();
+      return {
+        workspaceTop: workspace.top,
+        workspaceBottom: workspace.bottom,
+        logoutTop: logout.top,
+        logoutBottom: logout.bottom,
+        settingsBottom: settings.bottom,
+        sidebarBottom: sidebar.bottom,
+        logoutVisible: logout.width > 0 && logout.height > 0,
+        footerRemoved: !document.querySelector(".sidebar-foot") && document.body.innerText.indexOf("合同不出本机") < 0
+      };
+    })()`);
+    ok(
+      "工作区在侧栏底部且退出登录贴合",
+      sidebarLayout.workspaceTop > sidebarLayout.settingsBottom &&
+        Math.abs(sidebarLayout.logoutTop - sidebarLayout.workspaceBottom) <= 2 &&
+        sidebarLayout.logoutBottom <= sidebarLayout.sidebarBottom + 1 &&
+        sidebarLayout.logoutVisible && sidebarLayout.footerRemoved,
+      JSON.stringify(sidebarLayout)
     );
 
     const typePlacement = await cdp.eval(`(() => {
@@ -1078,8 +1269,26 @@ async function main() {
       `待审批 ${proposalState.badge} 项`
     );
 
-    await cdp.eval(`document.querySelector('.nav-item[data-view="approvals"]').click(); true`);
-    await waitFor(cdp, `document.querySelectorAll("#approval-pending .approval-card").length === 1`, 3000);
+    await cdp.eval(`document.querySelector('#assistant-thread .assistant-proposal [data-approval-action="open"]').click(); true`);
+    await waitFor(
+      cdp,
+      `!document.querySelector("#view-approvals").classList.contains("hidden") &&
+        document.querySelectorAll("#approval-pending .approval-card").length === 1`,
+      3000
+    );
+    const assistantJump = await cdp.eval(`(() => {
+      const active = document.querySelector(".nav-item.active[data-view]");
+      return {
+        view: !document.querySelector("#view-approvals").classList.contains("hidden"),
+        activeNav: active ? active.dataset.view : "",
+        pending: document.querySelectorAll("#approval-pending .approval-card").length
+      };
+    })()`);
+    ok(
+      "助手卡片跳转审批中心",
+      assistantJump.view && assistantJump.activeNav === "approvals" && assistantJump.pending === 1,
+      JSON.stringify(assistantJump)
+    );
     const approvalCard = await cdp.eval(`({
       text: document.querySelector("#approval-pending").innerText,
       additions: document.querySelectorAll("#approval-pending .approval-diff-line.add").length,
@@ -2077,6 +2286,179 @@ async function main() {
       hidden: document.querySelector("#assistant-paste").classList.contains("hidden")
     })`);
     ok("粘贴外部回答", pasted.text.indexOf("粘贴回来的回答") >= 0 && pasted.hidden, pasted.text.slice(0, 40));
+
+    // ── 登录锁：退出 / 错误密码 / 恢复码 / 清空工作区 ──
+    await cdp.eval(`(async () => {
+      await WB.saveLedgerEntry({
+        id: "ledger_auth_keep",
+        title: "恢复测试合同",
+        type: "服务合同",
+        status: "履行中",
+        counterparty: "恢复测试对方",
+        amount: "10000",
+        startDate: ${JSON.stringify(START_ISO)},
+        endDate: ${JSON.stringify(DUE_ISO)},
+        payments: [],
+        note: "登录恢复测试数据",
+        createdAt: Date.now(),
+        updatedAt: Date.now()
+      });
+      return true;
+    })()`);
+    await logout(cdp);
+    await shot("ui-auth-login.png");
+    const afterLogout = await cdp.eval(`({
+      appHidden: document.querySelector(".app").classList.contains("hidden"),
+      ready: window.__WB_READY__ === true,
+      chips: document.querySelectorAll(".sample-chip").length,
+      loginVisible: !document.querySelector("#auth-login").classList.contains("hidden")
+    })`);
+    ok(
+      "退出后回到登录页",
+      afterLogout.appHidden && !afterLogout.ready && afterLogout.chips === 0 && afterLogout.loginVisible,
+      JSON.stringify(afterLogout)
+    );
+    ok(
+      "登录按钮空字段禁用",
+      (await cdp.eval(`document.querySelector("#btn-auth-login").disabled`)) === true
+    );
+
+    await setInput(cdp, "#auth-login-user", TEST_USER);
+    await setInput(cdp, "#auth-login-pass", "definitely-wrong-pass");
+    await submitAuth(cdp, "#auth-login-form");
+    await waitFor(cdp, `!document.querySelector("#auth-error").classList.contains("hidden")`, 20000);
+    const wrongLogin = await cdp.eval(`({
+      error: document.querySelector("#auth-error").textContent,
+      appHidden: document.querySelector(".app").classList.contains("hidden"),
+      ready: window.__WB_READY__ === true,
+      passwordCleared: document.querySelector("#auth-login-pass").value === ""
+    })`);
+    ok(
+      "错误密码停留登录页",
+      wrongLogin.error.indexOf("用户名或密码错误") >= 0 &&
+        wrongLogin.appHidden && !wrongLogin.ready && wrongLogin.passwordCleared,
+      wrongLogin.error
+    );
+
+    await setInput(cdp, "#auth-login-pass", TEST_PASSWORD);
+    await submitAuth(cdp, "#auth-login-form");
+    await waitForWorkbench(cdp);
+    ok("正确密码重新登录", (await cdp.eval(`document.querySelector("#workspace-owner").textContent`)).indexOf(TEST_USER) >= 0);
+
+    await logout(cdp);
+    await cdp.eval(`document.querySelector("#auth-forgot").click(); true`);
+    await waitFor(cdp, `!document.querySelector("#auth-recover").classList.contains("hidden")`, 5000);
+    await setInput(cdp, "#auth-recover-code", "AAAA-BBBB-CCCC-DDDD");
+    await setInput(cdp, "#auth-recover-pass", NEW_PASSWORD);
+    await setInput(cdp, "#auth-recover-confirm", NEW_PASSWORD);
+    await submitAuth(cdp, "#auth-recover-form");
+    await waitFor(cdp, `!document.querySelector("#auth-error").classList.contains("hidden")`, 20000);
+    const wrongRecovery = await cdp.eval(`({
+      error: document.querySelector("#auth-error").textContent,
+      recoverVisible: !document.querySelector("#auth-recover").classList.contains("hidden"),
+      ready: window.__WB_READY__ === true
+    })`);
+    ok(
+      "恢复码错误不进入工作区",
+      wrongRecovery.error.indexOf("恢复码无效") >= 0 && wrongRecovery.recoverVisible && !wrongRecovery.ready,
+      wrongRecovery.error
+    );
+
+    await setInput(cdp, "#auth-recover-code", firstCode);
+    await setInput(cdp, "#auth-recover-pass", NEW_PASSWORD);
+    await setInput(cdp, "#auth-recover-confirm", NEW_PASSWORD);
+    await submitAuth(cdp, "#auth-recover-form");
+    await waitFor(cdp, `!document.querySelector("#auth-code").classList.contains("hidden")`, 20000);
+    const secondCode = (await cdp.eval(`document.querySelector("#auth-recovery-code").textContent.trim()`)) || "";
+    ok(
+      "恢复后轮换新恢复码",
+      RECOVERY_RE.test(secondCode) && secondCode !== firstCode,
+      secondCode
+    );
+    const preserved = await cdp.eval(`(async () => {
+      const ledger = await WB.listLedger();
+      return {
+        reviews: (await WB.listReviews()).length,
+        ledger: ledger.length,
+        kept: ledger.some((item) => item.id === "ledger_auth_keep"),
+        drafts: (await WB.listDocDrafts()).length
+      };
+    })()`);
+    ok(
+      "恢复密码保留业务数据",
+      preserved.ledger > 0 && preserved.kept,
+      JSON.stringify(preserved)
+    );
+    await cdp.eval(`document.querySelector("#auth-code-confirm").click(); true`);
+    await cdp.eval(`document.querySelector("#btn-auth-code-continue").click(); true`);
+    await waitForWorkbench(cdp);
+
+    await logout(cdp);
+    await cdp.eval(`document.querySelector("#auth-forgot").click(); true`);
+    await waitFor(cdp, `!document.querySelector("#auth-recover").classList.contains("hidden")`, 5000);
+    await setInput(cdp, "#auth-recover-code", firstCode);
+    await setInput(cdp, "#auth-recover-pass", NEW_PASSWORD);
+    await setInput(cdp, "#auth-recover-confirm", NEW_PASSWORD);
+    await submitAuth(cdp, "#auth-recover-form");
+    await waitFor(cdp, `!document.querySelector("#auth-error").classList.contains("hidden")`, 20000);
+    const oldCode = await cdp.eval(`({
+      error: document.querySelector("#auth-error").textContent,
+      recoverVisible: !document.querySelector("#auth-recover").classList.contains("hidden")
+    })`);
+    ok(
+      "旧恢复码重设后失效",
+      oldCode.error.indexOf("恢复码无效") >= 0 && oldCode.recoverVisible,
+      JSON.stringify(oldCode)
+    );
+
+    await cdp.eval(`document.querySelector("#auth-back-login").click(); true`);
+    await waitFor(cdp, `!document.querySelector("#auth-login").classList.contains("hidden")`, 5000);
+    await setInput(cdp, "#auth-login-user", TEST_USER);
+    await setInput(cdp, "#auth-login-pass", NEW_PASSWORD);
+    await submitAuth(cdp, "#auth-login-form");
+    await waitForWorkbench(cdp);
+    ok("恢复后的新密码可登录", (await cdp.eval(`window.__WB_READY__ === true`)) === true);
+
+    await logout(cdp);
+    await cdp.eval(`document.querySelector("#auth-forgot").click(); true`);
+    await waitFor(cdp, `!document.querySelector("#auth-recover").classList.contains("hidden")`, 5000);
+    await cdp.eval(`document.querySelector("#auth-reset-link").click(); true`);
+    await waitFor(cdp, `!document.querySelector("#auth-reset").classList.contains("hidden")`, 5000);
+    await setInput(cdp, "#auth-reset-input", "reset");
+    const resetReady = await cdp.eval(`({
+      value: document.querySelector("#auth-reset-input").value,
+      enabled: !document.querySelector("#btn-auth-reset-confirm").disabled
+    })`);
+    ok("清空必须输入 RESET", resetReady.value === "RESET" && resetReady.enabled, JSON.stringify(resetReady));
+
+    await cdp.eval(`(() => {
+      window.confirm = () => true;
+      document.querySelector("#btn-auth-reset-confirm").click();
+      return true;
+    })()`);
+    await waitFor(
+      cdp,
+      `!document.querySelector("#auth-setup").classList.contains("hidden") &&
+        document.querySelector(".app").classList.contains("hidden")`,
+      20000
+    );
+    const cleared = await cdp.eval(`(async () => ({
+      account: await WB.Auth.getAccount(),
+      reviews: (await WB.listReviews()).length,
+      ledger: (await WB.listLedger()).length,
+      drafts: (await WB.listDocDrafts()).length,
+      attachments: (await WB.Attachments.listAll()).length,
+      ready: window.__WB_READY__ === true,
+      lsKeys: Object.keys(localStorage).filter((key) => key.indexOf("contract-workbench:") === 0).length,
+      session: sessionStorage.getItem(WB.Auth.SESSION_KEY)
+    }))()`);
+    ok(
+      "清空工作区同时清账号和业务数据",
+      cleared.account === null && cleared.reviews === 0 && cleared.ledger === 0 &&
+        cleared.drafts === 0 && cleared.attachments === 0 && !cleared.ready &&
+        cleared.lsKeys === 0 && cleared.session === null,
+      JSON.stringify(cleared)
+    );
 
     ok("无控制台异常", cdp.exceptions.length === 0, cdp.exceptions.slice(0, 3).join(" | "));
   } catch (err) {

@@ -1506,3 +1506,74 @@ def test_docx_export_package(tmp_path):
         assert "<script" not in html.lower()
         assert "<button" not in html.lower()
         assert "&lt;script&gt;" in html
+
+
+def test_auth_logic():
+    """本机账号纯逻辑：用户名 / 密码规则、恢复码、会话过期。"""
+    node = _node()
+    script = "\n".join(
+        [
+            "const assert = require('node:assert');",
+            "const sessionStore = new Map();",
+            "globalThis.sessionStorage = {",
+            "  getItem(key) { return sessionStore.has(key) ? sessionStore.get(key) : null; },",
+            "  setItem(key, value) { sessionStore.set(key, String(value)); },",
+            "  removeItem(key) { sessionStore.delete(key); },",
+            "};",
+            _require("auth.js"),
+            "const A = globalThis.WB.Auth;",
+            """
+            assert.strictEqual(A.validateUsername('蒲冠宇'), '');
+            assert(A.validateUsername('') !== '');
+            assert(A.validateUsername('A') !== '');
+            assert(A.validateUsername('a b') !== '');
+            assert(A.validateUsername('a'.repeat(33)) !== '');
+            assert(A.validateUsername('user-name') !== '');
+            assert.strictEqual(A.validateUsername('user_name_1'), '');
+            """,
+            """
+            assert.strictEqual(A.validatePassword('12345678'), '');
+            assert(A.validatePassword('1234567') !== '');
+            assert(A.validatePassword('x'.repeat(129)) !== '');
+            """,
+            """
+            assert.strictEqual(A.normalizeRecoveryCode('abcd efgh-ijkl_mnop'), 'ABCDEFGHIJKLMNOP');
+            assert.strictEqual(A.formatRecoveryCode('abcdefghijklmnop'), 'ABCD-EFGH-IJKL-MNOP');
+            assert.strictEqual(A.validateRecoveryCode('ABCD-EFGH-JKLM-NPQR'), '');
+            assert(A.validateRecoveryCode('SHORT') !== '');
+            assert(A.validateRecoveryCode('ABCD-EFGH-JKLM-NPQ0') !== '');
+            """,
+            """
+            const seen = new Set();
+            for (let i = 0; i < 40; i++) {
+              const code = A.generateRecoveryCode();
+              assert(/^[A-HJ-NP-Z2-9]{4}(?:-[A-HJ-NP-Z2-9]{4}){3}$/.test(code), code);
+              assert(!/[01OI]/.test(code), code);
+              seen.add(code);
+            }
+            assert(seen.size === 40);
+            """,
+            """
+            assert.strictEqual(A.isRecord(null), false);
+            assert.strictEqual(A.isRecord({ id: 'local', username: 'x' }), false);
+            """,
+            """
+            const session = A.createSession();
+            assert(session.token.length >= 40);
+            assert(A.readSession().token === session.token);
+            sessionStore.set(A.SESSION_KEY, JSON.stringify({ token: 'expired', expiresAt: Date.now() - 1 }));
+            assert.strictEqual(A.readSession(), null);
+            assert.strictEqual(sessionStore.has(A.SESSION_KEY), false);
+            """,
+            "console.log('OK');",
+        ]
+    )
+    out = subprocess.run(
+        [node, "-e", script],
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        cwd=str(ROOT),
+    )
+    assert out.returncode == 0, out.stderr
+    assert "OK" in out.stdout

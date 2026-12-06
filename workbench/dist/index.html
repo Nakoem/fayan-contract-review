@@ -244,17 +244,6 @@ button { cursor: pointer; }
 }
 .nav-item.active .nav-icon { background: var(--mint-soft); }
 
-.sidebar-foot {
-  margin-top: auto;
-  padding: 14px;
-  border-radius: 16px;
-  background: linear-gradient(150deg, rgba(221, 242, 232, .92), rgba(220, 239, 247, .72));
-  border: 1px solid rgba(255, 255, 255, .8);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .65);
-}
-.privacy-line { font-size: 12px; font-weight: 600; margin: 0 0 4px; letter-spacing: -.01em; }
-.privacy-sub { font-size: 10px; color: var(--muted); line-height: 1.6; margin: 0; }
-
 .main { flex: 1; min-width: 0; overflow: auto; padding: 0 0 8px; }
 
 .statusbar {
@@ -3087,16 +3076,60 @@ input:focus, select:focus, textarea:focus { outline: none; border-color: rgba(63
   .nav-item.active .nav-icon { background: rgba(255, 255, 255, .08); color: #FFFFFF; }
   .nav-label { margin: 0 10px -4px; color: rgba(235, 242, 236, .48); font-size: 9px; letter-spacing: .14em; opacity: 1; }
   .nav-settings { color: rgba(235, 242, 236, .62); }
-  .sidebar-foot {
-    margin-top: 4px;
-    padding: 11px 12px;
-    border-radius: 10px;
-    background: rgba(255, 255, 255, .05);
-    border: 1px solid rgba(255, 255, 255, .07);
-    box-shadow: none;
+
+  .sidebar-clock .workspace-text b {
+    font-size: 15px;
+    font-weight: 500;
+    letter-spacing: .04em;
+    font-variant-numeric: tabular-nums;
   }
-  .privacy-line { color: #F3F6F1; font-size: 10.5px; }
-  .privacy-sub { color: rgba(235, 242, 236, .52); font-size: 9.5px; line-height: 1.65; }
+  .sidebar-clock .workspace-text em { font-variant-numeric: tabular-nums; }
+  .sidebar-clock-icon {
+    width: 30px;
+    height: 30px;
+    flex: none;
+    display: grid;
+    place-items: center;
+    border-radius: 8px;
+    background: #EAF0E6;
+    color: #1D5146;
+  }
+  .sidebar-clock-icon svg { width: 16px; height: 16px; }
+
+  .sidebar-account {
+    display: flex;
+    flex-direction: column;
+    margin-top: 2px;
+    overflow: hidden;
+    border: 1px solid rgba(255, 255, 255, .07);
+    border-radius: 10px;
+    background: rgba(255, 255, 255, .045);
+  }
+  .sidebar-account .workspace-card {
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+  }
+  .sidebar-logout {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 7px;
+    width: 100%;
+    height: 34px;
+    padding: 0 10px;
+    border: 0;
+    border-top: 1px solid rgba(255, 255, 255, .07);
+    background: transparent;
+    color: rgba(235, 242, 236, .52);
+    font-size: 11.5px;
+    transition: background .15s ease, color .15s ease;
+  }
+  .sidebar-logout .icon { width: 14px; height: 14px; }
+  .sidebar-logout:hover {
+    background: rgba(178, 60, 48, .16);
+    color: #F3D9D4;
+  }
 
   /* ───────── 顶栏与页面主体 ───────── */
   .main { padding: 0; background: #F7F8F5; }
@@ -4221,10 +4254,435 @@ input:focus, select:focus, textarea:focus { outline: none; border-color: rgba(63
   .approval-card-actions .btn { flex: 1; }
 }
 
+/* ═════════════ 本机工作区登录 ═════════════ */
+.auth-screen {
+  position: fixed;
+  inset: 0;
+  z-index: 300;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 32px 16px;
+  overflow-y: auto;
+  background:
+    radial-gradient(900px 520px at 50% -12%, #FBFAF6 0%, rgba(251, 250, 246, 0) 62%),
+    #F3F2EC;
+}
+
+.auth-grid {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background-image:
+    linear-gradient(rgba(33, 74, 60, .045) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(33, 74, 60, .045) 1px, transparent 1px);
+  background-size: 48px 48px;
+  -webkit-mask-image: radial-gradient(ellipse at 50% 44%, #000 0%, rgba(0, 0, 0, .55) 58%, transparent 82%);
+  mask-image: radial-gradient(ellipse at 50% 44%, #000 0%, rgba(0, 0, 0, .55) 58%, transparent 82%);
+}
+
+.auth-card {
+  position: relative;
+  z-index: 1;
+  width: min(432px, 100%);
+  margin: auto;
+  padding: 32px;
+  background: #fff;
+  border: 1px solid rgba(33, 74, 60, .12);
+  border-radius: 12px;
+  box-shadow: 0 24px 64px rgba(33, 50, 42, .10), 0 2px 8px rgba(33, 50, 42, .05);
+}
+
+.auth-brand { text-align: center; margin-bottom: 24px; }
+.auth-mark {
+  width: 56px;
+  height: 56px;
+  margin: 0 auto 14px;
+  display: grid;
+  place-items: center;
+  border-radius: 14px;
+  background: var(--btn);
+  color: #fff;
+  box-shadow: 0 10px 22px rgba(34, 72, 59, .18);
+}
+.auth-mark .icon { width: 26px; height: 26px; }
+.auth-brand h1 {
+  margin: 0 0 4px;
+  font-size: 20px;
+  font-weight: 600;
+  letter-spacing: .01em;
+}
+.auth-brand p {
+  margin: 0;
+  color: var(--muted);
+  font-size: 12px;
+  letter-spacing: .04em;
+}
+
+.auth-error {
+  margin: 0 0 16px;
+  padding: 10px 12px;
+  border: 1px solid rgba(201, 95, 95, .22);
+  border-radius: 8px;
+  background: var(--high-soft);
+  color: #8C3B3B;
+  font-size: 12px;
+  line-height: 1.55;
+}
+
+.auth-panel { animation: auth-in .18s ease both; }
+@keyframes auth-in {
+  from { opacity: 0; transform: translateY(4px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+.auth-panel-head { margin-bottom: 18px; }
+.auth-panel-head h2 {
+  margin: 0 0 5px;
+  font-size: 15px;
+  font-weight: 600;
+}
+.auth-panel-head p {
+  margin: 0;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.55;
+}
+.auth-panel-head b { color: var(--ink); font-weight: 600; }
+
+.auth-field { display: block; margin-bottom: 14px; }
+.auth-field > span {
+  display: block;
+  margin-bottom: 6px;
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 500;
+  letter-spacing: .08em;
+}
+.auth-input {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-height: 44px;
+  padding: 0 12px;
+  border: 1px solid rgba(33, 74, 60, .16);
+  border-radius: 10px;
+  background: #fff;
+  transition: border-color .15s ease, box-shadow .15s ease;
+}
+.auth-input:focus-within {
+  border-color: var(--mint);
+  box-shadow: 0 0 0 3px rgba(63, 143, 111, .12);
+}
+.auth-input > .icon { width: 16px; height: 16px; flex: none; color: #7A8A84; }
+.auth-input input {
+  flex: 1;
+  min-width: 0;
+  height: 42px;
+  padding: 0;
+  border: 0;
+  outline: none;
+  background: transparent;
+  color: var(--ink);
+  font-size: 14px;
+}
+.auth-input input::placeholder { color: #A6B0AC; }
+.auth-reveal {
+  flex: none;
+  padding: 4px 0 4px 6px;
+  border: 0;
+  background: transparent;
+  color: var(--mint-deep);
+  font-size: 12px;
+}
+.auth-reveal:hover { text-decoration: underline; text-underline-offset: 3px; }
+
+.auth-submit {
+  width: 100%;
+  min-height: 44px;
+  margin-top: 4px;
+  border-radius: 10px;
+  font-size: 14px;
+  letter-spacing: .03em;
+}
+
+.auth-inline-links {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin: -2px 0 12px;
+}
+.auth-link {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--mint-deep);
+  font-size: 12px;
+  text-decoration: underline;
+  text-decoration-color: rgba(33, 74, 60, .28);
+  text-underline-offset: 3px;
+}
+.auth-link:hover { text-decoration-color: currentColor; }
+.auth-link-danger { color: var(--high); text-decoration-color: rgba(201, 95, 95, .32); }
+
+.auth-foot-note {
+  margin: 14px 0 0;
+  text-align: center;
+  color: #8A9792;
+  font-size: 11px;
+  line-height: 1.55;
+}
+
+.auth-code-box {
+  margin: 4px 0 12px;
+  padding: 18px 12px;
+  overflow-wrap: anywhere;
+  border: 1px dashed rgba(33, 74, 60, .28);
+  border-radius: 10px;
+  background: var(--mint-soft-2);
+  text-align: center;
+}
+.auth-code-box code {
+  color: var(--mint-deep);
+  font-family: ui-monospace, SFMono-Regular, Consolas, "Liberation Mono", monospace;
+  font-size: 17px;
+  font-weight: 600;
+  letter-spacing: .06em;
+}
+
+.auth-code-actions {
+  display: flex;
+  gap: 8px;
+  margin-bottom: 4px;
+}
+.auth-code-actions .btn { flex: 1; border-radius: 8px; }
+
+.auth-check {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  margin: 12px 0 16px;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.55;
+  cursor: pointer;
+}
+.auth-check input { flex: none; margin-top: 2px; accent-color: var(--mint-deep); }
+
+.auth-reset-warning {
+  margin: 0 0 16px;
+  padding: 12px 14px;
+  border: 1px solid rgba(201, 95, 95, .18);
+  border-radius: 8px;
+  background: var(--high-soft);
+  color: #8C3B3B;
+  font-size: 12px;
+  line-height: 1.6;
+}
+
+.auth-danger-button,
+.auth-danger-button:hover {
+  border-color: var(--high);
+  background: var(--high);
+  box-shadow: 0 10px 22px rgba(201, 95, 95, .18);
+}
+.auth-danger-button:hover { background: #B44E4E; border-color: #B44E4E; }
+
+.auth-footer {
+  margin: 18px 0 0;
+  padding-top: 14px;
+  border-top: 1px solid var(--line);
+  text-align: center;
+  color: #8A9792;
+  font-size: 10.5px;
+  letter-spacing: .04em;
+}
+
+.auth-account-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: rgba(255, 255, 255, .55);
+}
+.auth-account-row > div {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+.auth-account-row b { font-size: 13px; font-weight: 600; overflow-wrap: anywhere; }
+.auth-account-row span { color: var(--muted); font-size: 11px; }
+
+@media (max-width: 560px) {
+  .auth-screen { padding: 16px; }
+  .auth-card { padding: 24px; }
+  .auth-code-box code { font-size: 15px; letter-spacing: .04em; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .auth-panel { animation: none; }
+}
+
 </style>
 </head>
 <body>
-<div class="app">
+<!-- ═══════════ 本机工作区登录 ═══════════ -->
+<div id="auth-screen" class="auth-screen hidden" aria-label="本机工作区登录">
+  <div class="auth-grid" aria-hidden="true"></div>
+  <div class="auth-card">
+    <div class="auth-brand">
+      <span class="auth-mark" aria-hidden="true"><span data-icon="home"></span></span>
+      <h1>合同工作台</h1>
+      <p>Contract Workbench · 欢迎回来</p>
+    </div>
+    <div id="auth-error" class="auth-error hidden" role="alert"></div>
+
+    <section id="auth-setup" class="auth-panel hidden">
+      <div class="auth-panel-head">
+        <h2>创建本机工作区</h2>
+        <p>第一次使用合同工作台？先给这台电脑设一个访问密码。</p>
+      </div>
+      <form id="auth-setup-form" class="auth-form">
+        <label class="auth-field">
+          <span>用户名</span>
+          <div class="auth-input">
+            <span data-icon="user" aria-hidden="true"></span>
+            <input id="auth-setup-user" type="text" maxlength="32" autocomplete="username" placeholder="例如：Nakko">
+          </div>
+        </label>
+        <label class="auth-field">
+          <span>密码</span>
+          <div class="auth-input">
+            <span data-icon="lock" aria-hidden="true"></span>
+            <input id="auth-setup-pass" type="password" maxlength="128" autocomplete="new-password" placeholder="至少 8 位">
+            <button class="auth-reveal" type="button" data-auth-toggle="auth-setup-pass">显示</button>
+          </div>
+        </label>
+        <label class="auth-field">
+          <span>确认密码</span>
+          <div class="auth-input">
+            <span data-icon="lock" aria-hidden="true"></span>
+            <input id="auth-setup-confirm" type="password" maxlength="128" autocomplete="new-password" placeholder="再输入一次">
+          </div>
+        </label>
+        <button id="btn-auth-setup" class="btn btn-primary auth-submit" type="submit">创建工作区</button>
+      </form>
+      <p class="auth-foot-note">账号只保存在这台电脑 · 不创建云端账号</p>
+    </section>
+
+    <section id="auth-login" class="auth-panel hidden">
+      <div class="auth-panel-head">
+        <h2>登录本机工作区</h2>
+        <p>合同和台账都留在这台电脑上，输入密码继续。</p>
+      </div>
+      <form id="auth-login-form" class="auth-form">
+        <label class="auth-field">
+          <span>用户名</span>
+          <div class="auth-input">
+            <span data-icon="user" aria-hidden="true"></span>
+            <input id="auth-login-user" type="text" maxlength="32" autocomplete="username" placeholder="你的本机用户名">
+          </div>
+        </label>
+        <label class="auth-field">
+          <span>密码</span>
+          <div class="auth-input">
+            <span data-icon="lock" aria-hidden="true"></span>
+            <input id="auth-login-pass" type="password" maxlength="128" autocomplete="current-password" placeholder="输入本机密码">
+            <button class="auth-reveal" type="button" data-auth-toggle="auth-login-pass">显示</button>
+          </div>
+        </label>
+        <div class="auth-inline-links">
+          <button id="auth-forgot" class="auth-link" type="button">忘记密码？使用恢复码</button>
+        </div>
+        <button id="btn-auth-login" class="btn btn-primary auth-submit" type="submit">登 录</button>
+      </form>
+      <p class="auth-foot-note">登录后仅在本机读取工作区数据 · 本机验证不替代服务器鉴权</p>
+    </section>
+
+    <section id="auth-code" class="auth-panel hidden">
+      <div class="auth-panel-head">
+        <h2>保存你的恢复码</h2>
+        <p>忘记密码时，只有这份恢复码能救你。它只显示这一次。</p>
+      </div>
+      <div class="auth-code-box"><code id="auth-recovery-code"></code></div>
+      <div class="auth-code-actions">
+        <button id="btn-auth-copy-code" class="btn btn-ghost btn-mini" type="button">复制恢复码</button>
+        <button id="btn-auth-download-code" class="btn btn-ghost btn-mini" type="button">下载 .txt</button>
+      </div>
+      <label class="auth-check">
+        <input id="auth-code-confirm" type="checkbox">
+        <span>我已保存恢复码，知道弄丢后只能清空本机工作区</span>
+      </label>
+      <button id="btn-auth-code-continue" class="btn btn-primary auth-submit" type="button" disabled>进入工作台</button>
+    </section>
+
+    <section id="auth-recover" class="auth-panel hidden">
+      <div class="auth-panel-head">
+        <h2>用恢复码重设密码</h2>
+        <p>当前账号：<b id="auth-recover-user">本机用户</b> · 恢复后业务数据不变</p>
+      </div>
+      <form id="auth-recover-form" class="auth-form">
+        <label class="auth-field">
+          <span>恢复码</span>
+          <div class="auth-input">
+            <span data-icon="lock" aria-hidden="true"></span>
+            <input id="auth-recover-code" type="text" maxlength="24" autocomplete="one-time-code" placeholder="XXXX-XXXX-XXXX-XXXX">
+          </div>
+        </label>
+        <label class="auth-field">
+          <span>新密码</span>
+          <div class="auth-input">
+            <span data-icon="lock" aria-hidden="true"></span>
+            <input id="auth-recover-pass" type="password" maxlength="128" autocomplete="new-password" placeholder="至少 8 位">
+            <button class="auth-reveal" type="button" data-auth-toggle="auth-recover-pass">显示</button>
+          </div>
+        </label>
+        <label class="auth-field">
+          <span>确认新密码</span>
+          <div class="auth-input">
+            <span data-icon="lock" aria-hidden="true"></span>
+            <input id="auth-recover-confirm" type="password" maxlength="128" autocomplete="new-password" placeholder="再输入一次">
+          </div>
+        </label>
+        <button id="btn-auth-recover" class="btn btn-primary auth-submit" type="submit">重设密码</button>
+      </form>
+      <div class="auth-inline-links">
+        <button id="auth-back-login" class="auth-link" type="button">返回登录</button>
+        <button id="auth-reset-link" class="auth-link auth-link-danger" type="button">恢复码也丢了？</button>
+      </div>
+    </section>
+
+    <section id="auth-reset" class="auth-panel hidden">
+      <div class="auth-panel-head">
+        <h2>清空本机工作区</h2>
+        <p>这是最后的保底。账号、合同、台账、文书、规则和审批记录都会删除。</p>
+      </div>
+      <div class="auth-reset-warning">
+        如果还能打开工作区，请先导出 JSON 备份。清空后只能用之前的备份恢复业务数据。
+      </div>
+      <label class="auth-field">
+        <span>输入 RESET 确认</span>
+        <div class="auth-input">
+          <input id="auth-reset-input" type="text" maxlength="5" autocomplete="off" placeholder="RESET">
+        </div>
+      </label>
+      <button id="btn-auth-reset-confirm" class="btn btn-primary auth-submit auth-danger-button" type="button" disabled>确认清空本机工作区</button>
+      <div class="auth-inline-links">
+        <button id="btn-auth-reset-cancel" class="auth-link" type="button">取消</button>
+      </div>
+    </section>
+
+    <p class="auth-footer">合同工作台 · 个人版</p>
+  </div>
+</div>
+
+<div class="app hidden">
   <div class="body">
     <!-- 侧栏 -->
     <nav class="sidebar" aria-label="主导航">
@@ -4243,13 +4701,12 @@ input:focus, select:focus, textarea:focus { outline: none; border-color: rgba(63
         </div>
       </div>
 
-      <div class="workspace-card" aria-label="本机工作区">
-        <span class="workspace-avatar" aria-hidden="true">本</span>
+      <div class="workspace-card sidebar-clock" aria-label="当前时间">
+        <span class="sidebar-clock-icon" data-icon="clock" aria-hidden="true"></span>
         <span class="workspace-text">
-          <b>本机工作区</b>
-          <em>个人版 · 数据只存本机</em>
+          <b id="sidebar-time">--:--:--</b>
+          <em id="sidebar-date">----年--月--日</em>
         </span>
-        <span class="workspace-dot" title="本地运行" aria-hidden="true"></span>
       </div>
 
       <div class="side-search">
@@ -4306,9 +4763,19 @@ input:focus, select:focus, textarea:focus { outline: none; border-color: rgba(63
         <span class="nav-icon" data-icon="settings"></span><span>设置</span>
       </button>
 
-      <div class="sidebar-foot">
-        <p class="privacy-line">合同不出本机</p>
-        <p class="privacy-sub">原文只发给你自己选的模型；AI 辅助结果，不构成法律意见。</p>
+      <div class="sidebar-account">
+        <div class="workspace-card" aria-label="本机工作区">
+          <span id="workspace-avatar" class="workspace-avatar" aria-hidden="true">本</span>
+          <span class="workspace-text">
+            <b>本机工作区</b>
+            <em id="workspace-owner">个人版 · 数据只存本机</em>
+          </span>
+          <span class="workspace-dot" title="本地运行" aria-hidden="true"></span>
+        </div>
+        <button id="btn-sidebar-logout" class="sidebar-logout" type="button">
+          <span data-icon="lock" aria-hidden="true"></span>
+          <span>退出登录</span>
+        </button>
       </div>
     </nav>
 
@@ -4897,7 +5364,7 @@ input:focus, select:focus, textarea:focus { outline: none; border-color: rgba(63
   </div>
 
   <footer class="statusbar">
-    <span>合同工作台 · V3.4</span>
+    <span>合同工作台 · V3.5</span>
     <span class="statusbar-disclaimer">AI 辅助结果，不构成法律意见</span>
   </footer>
 </div>
@@ -4953,6 +5420,18 @@ input:focus, select:focus, textarea:focus { outline: none; border-color: rgba(63
         <button id="btn-backup-export" class="btn btn-ghost btn-mini" type="button">导出备份 .json</button>
         <button id="btn-backup-import" class="btn btn-ghost btn-mini" type="button">导入备份</button>
         <input id="backup-input" class="sr-only" type="file" accept=".json,application/json" tabindex="-1">
+      </div>
+    </div>
+
+    <div class="settings-divider"></div>
+    <div class="field">
+      <span class="field-label">本机账号</span>
+      <div class="auth-account-row">
+        <div>
+          <b id="set-auth-user">本机用户</b>
+          <span>数据只属于这个本机工作区</span>
+        </div>
+        <button id="btn-logout" class="btn btn-ghost btn-mini" type="button">退出登录</button>
       </div>
     </div>
 
@@ -7577,6 +8056,19 @@ ${JSON.stringify(lowRiskClauses.map((c) => ({ clause_index: c.clause_index, head
     );
   }
 
+  // 多 store 共用一个事务：任何一个清空失败，整笔回滚，避免“只清了一半”。
+  function idbClearStores(stores) {
+    return openDB().then(
+      (db) => new Promise((resolve, reject) => {
+        const tx = db.transaction(stores, "readwrite");
+        stores.forEach((store) => tx.objectStore(store).clear());
+        tx.oncomplete = () => resolve(true);
+        tx.onerror = () => reject(tx.error || new Error("IndexedDB clear failed"));
+        tx.onabort = () => reject(tx.error || new Error("IndexedDB clear aborted"));
+      })
+    );
+  }
+
   // 只有浏览器完全没有 IndexedDB 时，删除 / 清空才走 LS 兜底；
   // 被旧标签页阻塞或事务失败时旧库还在，报成功会“刷新后复活”。
   async function canFallbackToLs() {
@@ -8057,6 +8549,837 @@ ${JSON.stringify(lowRiskClauses.map((c) => ({ clause_index: c.clause_index, head
   WB.listLedger = () => listRecords("ledger", "ledger");
   WB.deleteLedgerEntry = (id) => deleteRecord("ledger", "ledger", id);
   WB.replaceLedger = (list) => replaceRecords("ledger", "ledger", list);
+
+  // 清空本机业务数据（设置 / 当前审查 / 审查历史 / 台账 / 文书草稿 / 规则 / 审批日志）。
+  // 只用于“恢复码也丢了”的保底重置；账号库由 auth.js 单独删除。
+  WB.clearAllData = async function () {
+    try {
+      await idbClearStores(["settings", "current", "reviews", "ledger"]);
+    } catch (e) {
+      if (!(await canFallbackToLs())) {
+        throw new Error("本机数据清空失败，请关闭其他标签页后重试");
+      }
+    }
+    try {
+      const keys = [];
+      for (let i = 0; i < root.localStorage.length; i++) {
+        const key = root.localStorage.key(i);
+        if (key && key.indexOf(LS_KEY) === 0) keys.push(key);
+      }
+      keys.forEach((key) => root.localStorage.removeItem(key));
+    } catch (e) {
+      throw new Error("本机缓存清空失败，请检查浏览器存储权限");
+    }
+    return true;
+  };
+})(globalThis);
+
+</script>
+<script>
+/* 合同工作台 · 本机账号与会话
+ * 只做本机工作区锁：密码 / 恢复码均以 PBKDF2 哈希保存在独立 IndexedDB。
+ * 这不是服务器鉴权，不能防御能访问本机开发者工具的人。
+ */
+(function (root) {
+  const WB = (root.WB = root.WB || {});
+
+  const DB_NAME = "contract-workbench-auth";
+  const DB_VERSION = 1;
+  const STORE_NAME = "account";
+  const ACCOUNT_ID = "local";
+  const SESSION_KEY = "contract-workbench-auth-session";
+  const SESSION_TTL = 12 * 60 * 60 * 1000;
+  const PASSWORD_ITERATIONS = 310000;
+  const RECOVERY_ITERATIONS = 310000;
+  const RECOVERY_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+  const USERNAME_RE = /^[一-龥A-Za-z0-9_]{2,32}$/;
+
+  let dbPromise = null;
+
+  function openDB() {
+    if (dbPromise) return dbPromise;
+    dbPromise = new Promise((resolve, reject) => {
+      if (!root.indexedDB) {
+        reject(new Error("本机存储不可用"));
+        return;
+      }
+      let req;
+      try { req = root.indexedDB.open(DB_NAME, DB_VERSION); }
+      catch (e) { reject(e); return; }
+      req.onupgradeneeded = () => {
+        const db = req.result;
+        if (!db.objectStoreNames.contains(STORE_NAME)) {
+          db.createObjectStore(STORE_NAME, { keyPath: "id" });
+        }
+      };
+      req.onsuccess = () => resolve(req.result);
+      req.onerror = () => reject(req.error || new Error("本机账号存储打开失败"));
+      req.onblocked = () => reject(new Error("本机账号存储被其他标签页占用"));
+    });
+    // 失败不缓存，下次操作仍可重试。
+    dbPromise = dbPromise.catch((err) => {
+      dbPromise = null;
+      throw err;
+    });
+    return dbPromise;
+  }
+
+  function withStore(mode, fn) {
+    return openDB().then((db) => new Promise((resolve, reject) => {
+      const tx = db.transaction(STORE_NAME, mode);
+      let result;
+      try { result = fn(tx.objectStore(STORE_NAME)); }
+      catch (e) { reject(e); return; }
+      tx.oncomplete = () => resolve(result);
+      tx.onerror = () => reject(tx.error || new Error("本机账号存储操作失败"));
+      tx.onabort = () => reject(tx.error || new Error("本机账号存储操作已中止"));
+    }));
+  }
+
+  function isRecord(record) {
+    return Boolean(
+      record && record.id === ACCOUNT_ID &&
+      typeof record.username === "string" &&
+      typeof record.salt === "string" && typeof record.hash === "string" &&
+      Number.isFinite(Number(record.iterations)) &&
+      typeof record.recoverySalt === "string" && typeof record.recoveryHash === "string" &&
+      Number.isFinite(Number(record.recoveryIterations))
+    );
+  }
+
+  function getAccount() {
+    return openDB().then((db) => new Promise((resolve, reject) => {
+      const tx = db.transaction(STORE_NAME, "readonly");
+      const req = tx.objectStore(STORE_NAME).get(ACCOUNT_ID);
+      req.onsuccess = () => resolve(isRecord(req.result) ? req.result : null);
+      req.onerror = () => reject(req.error || new Error("本机账号读取失败"));
+    }));
+  }
+
+  function putAccount(record) {
+    return withStore("readwrite", (store) => {
+      store.put(record);
+      return true;
+    });
+  }
+
+  function deleteAccount() {
+    return withStore("readwrite", (store) => {
+      store.delete(ACCOUNT_ID);
+      return true;
+    });
+  }
+
+  function base64(bytes) {
+    let text = "";
+    bytes.forEach((byte) => { text += String.fromCharCode(byte); });
+    return btoa(text);
+  }
+
+  function fromBase64(value) {
+    const text = atob(String(value || ""));
+    const out = new Uint8Array(text.length);
+    for (let i = 0; i < text.length; i++) out[i] = text.charCodeAt(i);
+    return out;
+  }
+
+  function randomBytes(length) {
+    const bytes = new Uint8Array(length);
+    const cryptoApi = root.crypto || globalThis.crypto;
+    if (!cryptoApi || !cryptoApi.getRandomValues) throw new Error("本机随机数不可用");
+    cryptoApi.getRandomValues(bytes);
+    return bytes;
+  }
+
+  function normalizeUsername(value) {
+    return String(value == null ? "" : value).trim();
+  }
+
+  function normalizeRecoveryCode(value) {
+    return String(value == null ? "" : value).toUpperCase().replace(/[^A-Z0-9]/g, "");
+  }
+
+  function formatRecoveryCode(value) {
+    const code = normalizeRecoveryCode(value);
+    return code.match(/.{1,4}/g)?.join("-") || code;
+  }
+
+  function validateUsername(value) {
+    const name = normalizeUsername(value);
+    if (!name) return "请输入用户名";
+    if (!USERNAME_RE.test(name)) return "用户名需为 2–32 个中文、英文、数字或下划线";
+    return "";
+  }
+
+  function validatePassword(value) {
+    const password = String(value == null ? "" : value);
+    if (password.length < 8) return "密码至少 8 位";
+    if (password.length > 128) return "密码不能超过 128 位";
+    return "";
+  }
+
+  function validateRecoveryCode(value) {
+    const code = normalizeRecoveryCode(value);
+    if (code.length !== 16) return "恢复码应为 16 位";
+    for (const char of code) {
+      if (RECOVERY_ALPHABET.indexOf(char) < 0) return "恢复码格式不正确";
+    }
+    return "";
+  }
+
+  function safeEqual(a, b) {
+    const left = String(a || "");
+    const right = String(b || "");
+    if (left.length !== right.length) return false;
+    let diff = 0;
+    for (let i = 0; i < left.length; i++) diff |= left.charCodeAt(i) ^ right.charCodeAt(i);
+    return diff === 0;
+  }
+
+  async function derive(secret, salt, iterations) {
+    const cryptoApi = root.crypto || globalThis.crypto;
+    if (!cryptoApi || !cryptoApi.subtle) throw new Error("本机密码校验不可用");
+    const key = await cryptoApi.subtle.importKey(
+      "raw",
+      new TextEncoder().encode(String(secret || "")),
+      { name: "PBKDF2" },
+      false,
+      ["deriveBits"]
+    );
+    const bits = await cryptoApi.subtle.deriveBits(
+      {
+        name: "PBKDF2",
+        hash: "SHA-256",
+        salt: fromBase64(salt),
+        iterations: Number(iterations),
+      },
+      key,
+      256
+    );
+    return base64(new Uint8Array(bits));
+  }
+
+  async function makeCredential(secret, iterations) {
+    const salt = base64(randomBytes(16));
+    const hash = await derive(secret, salt, iterations);
+    return { salt: salt, hash: hash, iterations: iterations };
+  }
+
+  function generateRecoveryCode() {
+    const bytes = randomBytes(16);
+    let raw = "";
+    for (let i = 0; i < 16; i++) raw += RECOVERY_ALPHABET[bytes[i] % RECOVERY_ALPHABET.length];
+    return formatRecoveryCode(raw);
+  }
+
+  async function createAccount(username, password) {
+    const name = normalizeUsername(username);
+    const usernameError = validateUsername(name);
+    if (usernameError) throw new Error(usernameError);
+    const passwordError = validatePassword(password);
+    if (passwordError) throw new Error(passwordError);
+    const existing = await getAccount();
+    if (existing) throw new Error("本机账号已存在，请直接登录");
+
+    const passwordCred = await makeCredential(password, PASSWORD_ITERATIONS);
+    const recoveryCode = generateRecoveryCode();
+    const recoveryCred = await makeCredential(normalizeRecoveryCode(recoveryCode), RECOVERY_ITERATIONS);
+    const now = Date.now();
+    const record = {
+      id: ACCOUNT_ID,
+      username: name,
+      salt: passwordCred.salt,
+      hash: passwordCred.hash,
+      iterations: passwordCred.iterations,
+      recoverySalt: recoveryCred.salt,
+      recoveryHash: recoveryCred.hash,
+      recoveryIterations: recoveryCred.iterations,
+      createdAt: now,
+      updatedAt: now,
+    };
+    await putAccount(record);
+    return { record: record, recoveryCode: recoveryCode };
+  }
+
+  async function verifyPassword(record, password) {
+    if (!isRecord(record)) return false;
+    const hash = await derive(password, record.salt, record.iterations);
+    return safeEqual(hash, record.hash);
+  }
+
+  async function verifyRecoveryCode(record, code) {
+    if (!isRecord(record)) return false;
+    if (validateRecoveryCode(code)) return false;
+    const hash = await derive(normalizeRecoveryCode(code), record.recoverySalt, record.recoveryIterations);
+    return safeEqual(hash, record.recoveryHash);
+  }
+
+  async function resetPassword(record, newPassword) {
+    if (!isRecord(record)) throw new Error("本机账号记录不存在");
+    const passwordError = validatePassword(newPassword);
+    if (passwordError) throw new Error(passwordError);
+    const passwordCred = await makeCredential(newPassword, PASSWORD_ITERATIONS);
+    const recoveryCode = generateRecoveryCode();
+    const recoveryCred = await makeCredential(normalizeRecoveryCode(recoveryCode), RECOVERY_ITERATIONS);
+    const updated = Object.assign({}, record, {
+      salt: passwordCred.salt,
+      hash: passwordCred.hash,
+      iterations: passwordCred.iterations,
+      recoverySalt: recoveryCred.salt,
+      recoveryHash: recoveryCred.hash,
+      recoveryIterations: recoveryCred.iterations,
+      updatedAt: Date.now(),
+    });
+    await putAccount(updated);
+    return { record: updated, recoveryCode: recoveryCode };
+  }
+
+  function createSession() {
+    const session = {
+      token: base64(randomBytes(32)),
+      expiresAt: Date.now() + SESSION_TTL,
+    };
+    try { root.sessionStorage.setItem(SESSION_KEY, JSON.stringify(session)); }
+    catch (e) { /* sessionStorage 不可用时只影响本次登录态 */ }
+    return session;
+  }
+
+  function readSession() {
+    let session = null;
+    try { session = JSON.parse(root.sessionStorage.getItem(SESSION_KEY) || "null"); }
+    catch (e) { session = null; }
+    if (!session || typeof session.token !== "string" || !session.token) return null;
+    if (!Number.isFinite(Number(session.expiresAt)) || Number(session.expiresAt) <= Date.now()) {
+      clearSession();
+      return null;
+    }
+    return session;
+  }
+
+  function clearSession() {
+    try { root.sessionStorage.removeItem(SESSION_KEY); }
+    catch (e) { /* ignore */ }
+  }
+
+  WB.Auth = {
+    ACCOUNT_ID,
+    PASSWORD_ITERATIONS,
+    RECOVERY_ITERATIONS,
+    SESSION_KEY,
+    normalizeUsername,
+    normalizeRecoveryCode,
+    formatRecoveryCode,
+    validateUsername,
+    validatePassword,
+    validateRecoveryCode,
+    generateRecoveryCode,
+    isRecord,
+    getAccount,
+    createAccount,
+    verifyPassword,
+    verifyRecoveryCode,
+    resetPassword,
+    deleteAccount,
+    createSession,
+    readSession,
+    clearSession,
+  };
+})(globalThis);
+
+</script>
+<script>
+/* 合同工作台 · 登录界面
+ * 只负责本机工作区入口：首次创建 / 登录 / 恢复码 / 清空。
+ * 认证通过后才调用 onAuthenticated，业务数据由 app.js 加载。
+ */
+(function (root) {
+  const WB = (root.WB = root.WB || {});
+  const $ = (sel) => document.querySelector(sel);
+  const $$ = (sel) => Array.from(document.querySelectorAll(sel));
+
+  const BUSY_LABELS = {
+    setup: ["创建工作区", "创建中…"],
+    login: ["登 录", "登录中…"],
+    recover: ["重设密码", "正在重设…"],
+    reset: ["确认清空本机工作区", "正在清空…"],
+  };
+
+  const refs = {};
+  let onAuthenticated = null;
+  let account = null;
+  let busy = false;
+  let blocked = false;
+  let activePanel = "";
+  let pendingRecoveryCode = "";
+  let copyTimer = null;
+
+  function normalizeUsername(value) {
+    return WB.Auth.normalizeUsername(value);
+  }
+
+  function showError(message) {
+    if (!refs.error) return;
+    refs.error.textContent = message || "";
+    refs.error.classList.toggle("hidden", !message);
+  }
+
+  function readableError(err, fallback) {
+    const message = String((err && err.message) || "");
+    if (/indexeddb|unavailable|blocked|transaction|打开失败|被其他标签页占用/i.test(message)) {
+      return "本机存储不可用，请关闭其他标签页后重试";
+    }
+    if (/[一-龥]/.test(message)) return message;
+    return fallback;
+  }
+
+  function sync() {
+    if (!refs.setupBtn) return;
+    refs.setupBtn.disabled = blocked || busy ||
+      !normalizeUsername(refs.setupUser.value) ||
+      !refs.setupPass.value ||
+      !refs.setupConfirm.value;
+    refs.loginBtn.disabled = blocked || busy ||
+      !normalizeUsername(refs.loginUser.value) ||
+      !refs.loginPass.value;
+    refs.recoverBtn.disabled = blocked || busy ||
+      !refs.recoverCode.value.trim() ||
+      !refs.recoverPass.value ||
+      !refs.recoverConfirm.value;
+    refs.resetBtn.disabled = blocked || busy || refs.resetInput.value !== "RESET";
+    refs.codeContinue.disabled = blocked || busy || !refs.codeConfirm.checked;
+    refs.copyCode.disabled = blocked || busy;
+    refs.downloadCode.disabled = blocked || busy;
+  }
+
+  function setBusy(value, panel) {
+    busy = Boolean(value);
+    if (busy && panel) activePanel = panel;
+    refs.screen.setAttribute("aria-busy", busy ? "true" : "false");
+    Object.keys(BUSY_LABELS).forEach((key) => {
+      const labels = BUSY_LABELS[key];
+      const btn = refs[key + "Btn"];
+      if (btn) btn.textContent = busy && activePanel === key ? labels[1] : labels[0];
+    });
+    if (refs.codeContinue) {
+      refs.codeContinue.textContent = busy && activePanel === "code" ? "正在进入…" : "进入工作台";
+    }
+    sync();
+  }
+
+  function showPanel(name) {
+    activePanel = name;
+    refs.screen.dataset.panel = name;
+    [
+      ["setup", refs.setupPanel],
+      ["login", refs.loginPanel],
+      ["code", refs.codePanel],
+      ["recover", refs.recoverPanel],
+      ["reset", refs.resetPanel],
+    ].forEach(([key, panel]) => {
+      if (panel) panel.classList.toggle("hidden", key !== name);
+    });
+    showError("");
+    sync();
+  }
+
+  function applyAccount(record) {
+    if (!record) return;
+    if (refs.owner) refs.owner.textContent = record.username + " · 数据只存本机";
+    if (refs.settingsUser) refs.settingsUser.textContent = record.username;
+    if (refs.recoverUser) refs.recoverUser.textContent = record.username;
+    if (refs.avatar) refs.avatar.textContent = Array.from(record.username || "")[0] || "本";
+  }
+
+  async function enterWorkbench(reissueSession) {
+    if (busy || !account || !onAuthenticated) return;
+    setBusy(true, activePanel || "login");
+    showError("");
+    try {
+      if (reissueSession) WB.Auth.createSession();
+      applyAccount(account);
+      await onAuthenticated(account);
+      pendingRecoveryCode = "";
+      refs.code.textContent = "";
+      refs.screen.classList.add("hidden");
+      refs.app.classList.remove("hidden");
+    } catch (err) {
+      WB.Auth.clearSession();
+      blocked = true;
+      showError("工作区加载失败，请刷新页面重试");
+      sync();
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function boot() {
+    blocked = false;
+    refs.screen.classList.remove("hidden");
+    refs.app.classList.add("hidden");
+    try {
+      const record = await WB.Auth.getAccount();
+      if (!record) {
+        account = null;
+        showPanel("setup");
+        refs.setupUser.focus();
+        return;
+      }
+      account = record;
+      applyAccount(record);
+      refs.loginUser.value = record.username;
+      if (WB.Auth.readSession()) {
+        showPanel("login");
+        await enterWorkbench(false);
+        return;
+      }
+      showPanel("login");
+      refs.loginPass.focus();
+    } catch (err) {
+      blocked = true;
+      showPanel("login");
+      showError("本机存储不可用，无法读取本机账号；请刷新或检查浏览器存储权限");
+      sync();
+    }
+  }
+
+  async function submitSetup(event) {
+    event.preventDefault();
+    if (busy || blocked) return;
+    const username = normalizeUsername(refs.setupUser.value);
+    const password = refs.setupPass.value;
+    const usernameError = WB.Auth.validateUsername(username);
+    if (usernameError) { showError(usernameError); refs.setupUser.focus(); return; }
+    const passwordError = WB.Auth.validatePassword(password);
+    if (passwordError) { showError(passwordError); refs.setupPass.focus(); return; }
+    if (password !== refs.setupConfirm.value) {
+      showError("两次输入的密码不一致");
+      refs.setupConfirm.focus();
+      return;
+    }
+
+    setBusy(true, "setup");
+    showError("");
+    let created = null;
+    try {
+      created = await WB.Auth.createAccount(username, password);
+    } catch (err) {
+      if (/已存在/.test(String((err && err.message) || ""))) {
+        await boot();
+        return;
+      }
+      showError(readableError(err, "创建本机工作区失败，请重试"));
+    } finally {
+      setBusy(false);
+    }
+    if (!created) return;
+    account = created.record;
+    applyAccount(account);
+    refs.setupPass.value = "";
+    refs.setupConfirm.value = "";
+    showRecoveryCode(created.recoveryCode);
+  }
+
+  function showRecoveryCode(code) {
+    pendingRecoveryCode = code;
+    refs.code.textContent = code;
+    refs.codeConfirm.checked = false;
+    showPanel("code");
+    refs.codeConfirm.focus();
+  }
+
+  async function submitLogin(event) {
+    event.preventDefault();
+    if (busy || blocked || !account) return;
+    const username = normalizeUsername(refs.loginUser.value);
+    const password = refs.loginPass.value;
+    if (!username || !password) return;
+
+    setBusy(true, "login");
+    showError("");
+    let matched = null;
+    try {
+      const nameOk = username === account.username;
+      const passwordOk = await WB.Auth.verifyPassword(account, password);
+      matched = nameOk && passwordOk;
+    } catch (err) {
+      showError("本机密码校验失败，请重试");
+    } finally {
+      setBusy(false);
+    }
+    if (matched === null) return;
+    if (!matched) {
+      showError("用户名或密码错误");
+      refs.loginPass.value = "";
+      refs.loginPass.focus();
+      sync();
+      return;
+    }
+    await enterWorkbench(true);
+  }
+
+  async function submitRecover(event) {
+    event.preventDefault();
+    if (busy || blocked || !account) return;
+    const code = refs.recoverCode.value;
+    const password = refs.recoverPass.value;
+    if (WB.Auth.validateRecoveryCode(code)) {
+      showError("恢复码无效");
+      refs.recoverCode.focus();
+      return;
+    }
+    const passwordError = WB.Auth.validatePassword(password);
+    if (passwordError) { showError(passwordError); refs.recoverPass.focus(); return; }
+    if (password !== refs.recoverConfirm.value) {
+      showError("两次输入的新密码不一致");
+      refs.recoverConfirm.focus();
+      return;
+    }
+
+    setBusy(true, "recover");
+    showError("");
+    let rotated = null;
+    try {
+      const ok = await WB.Auth.verifyRecoveryCode(account, code);
+      if (!ok) {
+        showError("恢复码无效");
+        refs.recoverPass.value = "";
+        refs.recoverConfirm.value = "";
+        refs.recoverCode.focus();
+      } else {
+        rotated = await WB.Auth.resetPassword(account, password);
+        WB.Auth.clearSession();
+        account = rotated.record;
+        applyAccount(account);
+        refs.recoverCode.value = "";
+        refs.recoverPass.value = "";
+        refs.recoverConfirm.value = "";
+      }
+    } catch (err) {
+      showError(readableError(err, "重设密码失败，请重试"));
+    } finally {
+      setBusy(false);
+    }
+    if (rotated) showRecoveryCode(rotated.recoveryCode);
+  }
+
+  async function copyRecoveryCode() {
+    const code = pendingRecoveryCode || String(refs.code.textContent || "").trim();
+    if (!code) return;
+    let copied = false;
+    try {
+      await navigator.clipboard.writeText(code);
+      copied = true;
+    } catch (err) {
+      copied = fallbackCopy(code);
+    }
+    if (copied) flashButton(refs.copyCode, "已复制");
+    else showError("复制失败，请手动选择恢复码");
+  }
+
+  function fallbackCopy(text) {
+    try {
+      const area = document.createElement("textarea");
+      area.value = text;
+      area.setAttribute("readonly", "");
+      area.style.position = "fixed";
+      area.style.top = "-1000px";
+      document.body.appendChild(area);
+      area.select();
+      const ok = document.execCommand("copy");
+      area.remove();
+      return ok;
+    } catch (err) {
+      return false;
+    }
+  }
+
+  function flashButton(button, text) {
+    if (!button) return;
+    if (copyTimer) clearTimeout(copyTimer);
+    const original = "复制恢复码";
+    button.textContent = text;
+    copyTimer = setTimeout(() => { button.textContent = original; }, 1600);
+  }
+
+  function downloadRecoveryCode() {
+    const code = pendingRecoveryCode || String(refs.code.textContent || "").trim();
+    if (!code || !account) return;
+    const lines = [
+      "合同工作台 · 本机恢复码",
+      "",
+      "用户名：" + account.username,
+      "恢复码：" + code,
+      "生成时间：" + new Date().toLocaleString("zh-CN"),
+      "",
+      "用于忘记密码时重设密码；重设后这份恢复码会立即失效。",
+      "请放在工作区之外，不要只保存在本浏览器里。",
+    ];
+    const blob = new Blob([lines.join("\n")], { type: "text/plain;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = "合同工作台恢复码-" + account.username + ".txt";
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1200);
+  }
+
+  async function continueAfterCode() {
+    if (!refs.codeConfirm.checked || busy || !pendingRecoveryCode) return;
+    await enterWorkbench(true);
+  }
+
+  function openRecover() {
+    if (busy || blocked || !account) return;
+    refs.recoverUser.textContent = account.username;
+    refs.recoverCode.value = "";
+    refs.recoverPass.value = "";
+    refs.recoverConfirm.value = "";
+    showPanel("recover");
+    refs.recoverCode.focus();
+  }
+
+  function openReset() {
+    if (busy) return;
+    refs.resetInput.value = "";
+    showPanel("reset");
+    refs.resetInput.focus();
+    sync();
+  }
+
+  async function resetWorkspace() {
+    if (busy || !account || refs.resetInput.value !== "RESET") return;
+    const confirmed = root.confirm(
+      "最后一次确认：会删除本机账号、合同、台账、文书、规则、审批记录和设置，且无法撤销。继续？"
+    );
+    if (!confirmed) return;
+    setBusy(true, "reset");
+    showError("");
+    try {
+      if (WB.Attachments && WB.Attachments.clearAll) await WB.Attachments.clearAll();
+      await WB.clearAllData();
+      await WB.Auth.deleteAccount();
+      WB.Auth.clearSession();
+      account = null;
+      pendingRecoveryCode = "";
+      refs.code.textContent = "";
+      refs.setupUser.value = "";
+      refs.setupPass.value = "";
+      refs.setupConfirm.value = "";
+      refs.loginUser.value = "";
+      refs.loginPass.value = "";
+      refs.recoverCode.value = "";
+      refs.recoverPass.value = "";
+      refs.recoverConfirm.value = "";
+      await boot();
+      refs.setupUser.focus();
+    } catch (err) {
+      showError(readableError(err, "清空本机工作区失败，请关闭其他标签页后重试"));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function bind() {
+    refs.setupForm.addEventListener("submit", submitSetup);
+    refs.loginForm.addEventListener("submit", submitLogin);
+    refs.recoverForm.addEventListener("submit", submitRecover);
+    refs.forgotBtn.addEventListener("click", openRecover);
+    refs.backLogin.addEventListener("click", () => {
+      showPanel("login");
+      refs.loginPass.focus();
+    });
+    refs.resetLink.addEventListener("click", openReset);
+    refs.resetCancel.addEventListener("click", () => {
+      showPanel("recover");
+      refs.recoverCode.focus();
+    });
+    refs.resetBtn.addEventListener("click", resetWorkspace);
+    refs.resetInput.addEventListener("input", () => {
+      refs.resetInput.value = refs.resetInput.value.toUpperCase();
+      sync();
+    });
+    refs.codeConfirm.addEventListener("change", sync);
+    refs.copyCode.addEventListener("click", copyRecoveryCode);
+    refs.downloadCode.addEventListener("click", downloadRecoveryCode);
+    refs.codeContinue.addEventListener("click", continueAfterCode);
+
+    [refs.setupUser, refs.setupPass, refs.setupConfirm,
+      refs.loginUser, refs.loginPass,
+      refs.recoverCode, refs.recoverPass, refs.recoverConfirm].forEach((input) => {
+      input.addEventListener("input", sync);
+    });
+
+    $$("[data-auth-toggle]").forEach((button) => {
+      button.addEventListener("click", () => {
+        const input = document.getElementById(button.dataset.authToggle);
+        if (!input) return;
+        const reveal = input.type === "password";
+        input.type = reveal ? "text" : "password";
+        button.textContent = reveal ? "隐藏" : "显示";
+        button.setAttribute("aria-pressed", reveal ? "true" : "false");
+        input.focus();
+      });
+    });
+  }
+
+  function cache() {
+    refs.screen = $("#auth-screen");
+    refs.app = $(".app");
+    refs.error = $("#auth-error");
+    refs.setupPanel = $("#auth-setup");
+    refs.loginPanel = $("#auth-login");
+    refs.codePanel = $("#auth-code");
+    refs.recoverPanel = $("#auth-recover");
+    refs.resetPanel = $("#auth-reset");
+    refs.setupForm = $("#auth-setup-form");
+    refs.loginForm = $("#auth-login-form");
+    refs.recoverForm = $("#auth-recover-form");
+    refs.setupUser = $("#auth-setup-user");
+    refs.setupPass = $("#auth-setup-pass");
+    refs.setupConfirm = $("#auth-setup-confirm");
+    refs.setupBtn = $("#btn-auth-setup");
+    refs.loginUser = $("#auth-login-user");
+    refs.loginPass = $("#auth-login-pass");
+    refs.loginBtn = $("#btn-auth-login");
+    refs.code = $("#auth-recovery-code");
+    refs.codeConfirm = $("#auth-code-confirm");
+    refs.codeContinue = $("#btn-auth-code-continue");
+    refs.copyCode = $("#btn-auth-copy-code");
+    refs.downloadCode = $("#btn-auth-download-code");
+    refs.recoverUser = $("#auth-recover-user");
+    refs.recoverCode = $("#auth-recover-code");
+    refs.recoverPass = $("#auth-recover-pass");
+    refs.recoverConfirm = $("#auth-recover-confirm");
+    refs.recoverBtn = $("#btn-auth-recover");
+    refs.forgotBtn = $("#auth-forgot");
+    refs.backLogin = $("#auth-back-login");
+    refs.resetLink = $("#auth-reset-link");
+    refs.resetInput = $("#auth-reset-input");
+    refs.resetBtn = $("#btn-auth-reset-confirm");
+    refs.resetCancel = $("#btn-auth-reset-cancel");
+    refs.owner = $("#workspace-owner");
+    refs.avatar = $("#workspace-avatar");
+    refs.settingsUser = $("#set-auth-user");
+  }
+
+  WB.AuthUI = {
+    mount(options) {
+      cache();
+      onAuthenticated = options && options.onAuthenticated;
+      bind();
+      return boot();
+    },
+    logout() {
+      if (!root.confirm("退出后需要重新输入本机密码，当前未保存的输入会丢失。")) return;
+      WB.Auth.clearSession();
+      root.location.reload();
+    },
+    getUsername() {
+      return account ? account.username : "";
+    },
+  };
 })(globalThis);
 
 </script>
@@ -8279,6 +9602,17 @@ ${JSON.stringify(lowRiskClauses.map((c) => ({ clause_index: c.clause_index, head
     }).catch(() => false);
   }
 
+  function clearAll() {
+    return openDB().then((db) => new Promise((resolve, reject) => {
+      const tx = db.transaction(["meta", "files"], "readwrite");
+      tx.objectStore("meta").clear();
+      tx.objectStore("files").clear();
+      tx.oncomplete = () => resolve(true);
+      tx.onerror = () => reject(tx.error || new Error("附件清空失败"));
+      tx.onabort = () => reject(tx.error || new Error("附件清空已中止"));
+    }));
+  }
+
   /** 清理不属于任何现存台账记录的附件（导入备份后调用）。 */
   function prune(validEntryIds) {
     const valid = new Set((validEntryIds || []).map((id) => String(id)));
@@ -8310,6 +9644,7 @@ ${JSON.stringify(lowRiskClauses.map((c) => ({ clause_index: c.clause_index, head
     getBlob,
     remove,
     removeEntry,
+    clearAll,
     prune,
   };
 })(globalThis);
@@ -12543,6 +13878,8 @@ ${JSON.stringify(lowRiskClauses.map((c) => ({ clause_index: c.clause_index, head
     trash: '<path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/><path d="M10 11v5M14 11v5"/>',
     assistant: '<path d="M4 5.5A1.5 1.5 0 0 1 5.5 4h13A1.5 1.5 0 0 1 20 5.5v9a1.5 1.5 0 0 1-1.5 1.5H10l-4.5 4v-4H5.5A1.5 1.5 0 0 1 4 14.5z"/><path d="M8 9h8M8 12h5"/>',
     approval: '<path d="M12 3l7 3v6c0 4.2-2.9 7.4-7 9-4.1-1.6-7-4.8-7-9V6z"/><path d="m9 12 2 2 4-4"/>',
+    user: '<circle cx="12" cy="8" r="3.5"/><path d="M5 20c.8-4 3.2-6 7-6s6.2 2 7 6"/>',
+    lock: '<rect x="5" y="10" width="14" height="10" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/>',
   };
 
   const STEPS = [
@@ -12650,12 +13987,36 @@ ${JSON.stringify(lowRiskClauses.map((c) => ({ clause_index: c.clause_index, head
   const ui = {};
   let beamMark = null;
   let beamResizeTimer = null;
+  let sidebarClockTimer = null;
 
-  document.addEventListener("DOMContentLoaded", init);
+  document.addEventListener("DOMContentLoaded", boot);
 
-  async function init() {
+  async function boot() {
     cacheUI();
     injectIcons();
+    const screen = $("#auth-screen");
+    const error = $("#auth-error");
+    if (WB.AuthUI) {
+      try {
+        return await WB.AuthUI.mount({ onAuthenticated: initWorkbench });
+      } catch (err) {
+        if (screen) screen.classList.remove("hidden");
+        if (error) {
+          error.textContent = "登录模块初始化失败，请刷新页面重试";
+          error.classList.remove("hidden");
+        }
+        return;
+      }
+    }
+    // 登录模块缺失时失败关闭，绝不绕过入口锁直接加载业务数据。
+    if (screen) screen.classList.remove("hidden");
+    if (error) {
+      error.textContent = "登录模块未加载，请重新构建后再打开";
+      error.classList.remove("hidden");
+    }
+  }
+
+  async function initWorkbench() {
     state.settings = await WB.loadSettings();
     const [history, ledger] = await Promise.all([WB.listReviews(), WB.listLedger()]);
     state.history = history;
@@ -12683,6 +14044,7 @@ ${JSON.stringify(lowRiskClauses.map((c) => ({ clause_index: c.clause_index, head
     renderAssistantTemplates();
     updateApprovalBadge();
     bindEvents();
+    startSidebarClock();
     updateModelStatus();
 
     const saved = await WB.loadCurrent();
@@ -12929,6 +14291,22 @@ ${JSON.stringify(lowRiskClauses.map((c) => ({ clause_index: c.clause_index, head
       el.innerHTML = svg;
       el.classList.add("icon");
     });
+  }
+
+  function startSidebarClock() {
+    const timeEl = $("#sidebar-time");
+    const dateEl = $("#sidebar-date");
+    if (!timeEl || !dateEl) return;
+    const weekdays = ["周日", "周一", "周二", "周三", "周四", "周五", "周六"];
+    const pad = (n) => String(n).padStart(2, "0");
+    if (sidebarClockTimer) clearTimeout(sidebarClockTimer);
+    const tick = () => {
+      const now = new Date();
+      timeEl.textContent = `${pad(now.getHours())}:${pad(now.getMinutes())}:${pad(now.getSeconds())}`;
+      dateEl.textContent = `${now.getFullYear()}年${pad(now.getMonth() + 1)}月${pad(now.getDate())}日 ${weekdays[now.getDay()]}`;
+      sidebarClockTimer = setTimeout(tick, 1000 - (Date.now() % 1000));
+    };
+    tick();
   }
 
   // ═════════════ 初始化数据 ═════════════
@@ -13940,6 +15318,13 @@ ${JSON.stringify(lowRiskClauses.map((c) => ({ clause_index: c.clause_index, head
         else if (btn.dataset.approvalAction === "review") switchView("review");
       });
     }
+    if (ui.assistantThread) {
+      ui.assistantThread.addEventListener("click", (e) => {
+        const btn = e.target.closest("[data-approval-action]");
+        if (!btn) return;
+        if (btn.dataset.approvalAction === "open") switchView("approvals");
+      });
+    }
     if (ui.approvalHistory) {
       ui.approvalHistory.addEventListener("click", (e) => {
         const btn = e.target.closest("[data-approval-undo]");
@@ -13955,6 +15340,11 @@ ${JSON.stringify(lowRiskClauses.map((c) => ({ clause_index: c.clause_index, head
     $("#set-provider").addEventListener("change", onProviderChange);
     $("#btn-toggle-key").addEventListener("click", toggleKeyVisibility);
     $("#btn-save-settings").addEventListener("click", saveSettings);
+    if (WB.AuthUI) {
+      [$("#btn-logout"), $("#btn-sidebar-logout")].forEach((button) => {
+        if (button) button.addEventListener("click", () => WB.AuthUI.logout());
+      });
+    }
     $("#btn-backup-export").addEventListener("click", exportBackup);
     $("#btn-backup-import").addEventListener("click", () => $("#backup-input").click());
     $("#backup-input").addEventListener("change", () => {

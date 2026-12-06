@@ -7,7 +7,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { launchBrowser, waitFor } from "./lib.mjs";
+import { launchBrowser, ensureAuthenticated } from "./lib.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const INDEX = path.join(path.resolve(__dirname, ".."), "dist", "index.html");
@@ -17,7 +17,7 @@ const KEY = "restart-check-key";
 
 async function open() {
   const browser = await launchBrowser({ url: URL, prefix: "wb-restart", profileDir: PROFILE });
-  await waitFor(browser.cdp, `document.readyState === "complete" && window.__WB_READY__ === true`);
+  await ensureAuthenticated(browser.cdp);
   return browser;
 }
 

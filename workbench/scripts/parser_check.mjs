@@ -6,7 +6,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { launchBrowser, waitFor, sleep } from "./lib.mjs";
+import { launchBrowser, waitFor, sleep, ensureAuthenticated } from "./lib.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const WB_DIR = path.resolve(__dirname, "..");
@@ -42,7 +42,7 @@ async function main() {
   const browser = await launchBrowser({ url: pathToFileURL(INDEX).href, prefix: "wb-parser" });
   try {
     const cdp = browser.cdp;
-    await waitFor(cdp, `document.readyState === "complete" && window.__WB_READY__ === true && document.querySelectorAll(".sample-chip").length === 6`);
+    await ensureAuthenticated(cdp);
 
     await setFile(cdp, PDF);
     const pdfOk = await waitFor(
