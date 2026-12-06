@@ -1,260 +1,216 @@
-# 法眼 · Fayan — AI Contract Review Agent
+# 合同工作台 · Contract Workbench
 
-[![Python](https://img.shields.io/badge/Python-3.10+-blue.svg)](https://www.python.org/)
-[![License](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
-[![Streamlit](https://img.shields.io/badge/UI-Streamlit-ff4b4b.svg)](https://streamlit.io/)
-[![LangGraph](https://img.shields.io/badge/Agent-LangGraph-6c47ff.svg)](https://langchain.com/langgraph)
-[![Redis](https://img.shields.io/badge/Cache-Redis-red.svg)](https://redis.io/)
-[![MySQL](https://img.shields.io/badge/DB-MySQL-4479A1.svg)](https://www.mysql.com/)
-[![CI](https://img.shields.io/badge/CI-GitHub_Actions-blue.svg)](https://github.com/Nakoem/fayan-contract-review/actions)
-[![MCP](https://img.shields.io/badge/Protocol-MCP-orange.svg)](https://modelcontextprotocol.io/)
-
-> 不只是"把合同丢给 GPT"——Supervisor 协调 5 个专业 Agent，真正会查法规、找判例、逐条分析的多 Agent 审查引擎。
+> 给没有法务部的人，一个「一个人的法务部」。
 >
-> Not just "throw a contract at GPT" — a Supervisor-coordinated multi-agent pipeline that searches regulations, finds case law, analyzes clause by clause, and decides its own review strategy.
+> 单文件、本地优先的合同审查工作台：合同审查、台账、文书、范本、版本对比和 AI 审批，都装在一个 `index.html` 里。
+
+[![Single-file](https://img.shields.io/badge/delivery-single--file-1D5146)](workbench/dist/index.html)
+[![Vanilla JS](https://img.shields.io/badge/frontend-vanilla%20JS-4E7A4E)](workbench/src/app.js)
+[![WebCrypto](https://img.shields.io/badge/auth-WebCrypto%20PBKDF2-5F7F55)](workbench/src/auth.js)
+[![IndexedDB](https://img.shields.io/badge/storage-IndexedDB-214C40)](workbench/src/storage.js)
+[![Tests](https://img.shields.io/badge/tests-66%20pytest%20%2B%20158%20UI-9DB58A)](#测试)
+[![License](https://img.shields.io/badge/license-MIT-green)](LICENSE)
+
+![合同工作台首页](workbench/docs/screenshots/03-workbench.png)
+
+**合同工作台**是仓库里的 C 端个人版：不装 Python、不连数据库、不需要后端，双击一个 HTML 就能开始审合同。
+
+它和「把合同丢给聊天框」的区别是：审查走固定的五步流水线，规则、法条和判例在本地预筛，输出的是可核对的风险条目和五段式报告；AI 助手默认只读，改稿只生成提案，必须经过审批中心单次授权才会写入，而且可以撤销。
+
+- 📚 完整使用说明：[workbench/README.md](workbench/README.md)
+- 🖼️ 15 张界面截图与功能导览：[workbench/docs/SCREENSHOTS.md](workbench/docs/SCREENSHOTS.md)
+- 🏢 同仓库的企业版：[法眼企业版说明](docs/FAYAN-ENTERPRISE.md)
 
 ---
 
-## 为什么是法眼 / Why Fayan
+## 核心能力
 
-```
-裸调 LLM：    合同全文 → GPT → 审查报告（一次性，不可验证）
-法眼 Agent：  合同全文 → 提取条款 → 查法规 → 查判例 → 查地方政策
-                        → 查税务 → 逐条三维评分 → 完整性检查
-                        → 视角切换 → 汇总报告（12-15 轮，每轮可追溯）
-```
+### 合同审查
 
-法眼做的不一样：每一步工具调用都可见，每条法规引用都真实可查，每个风险判断都有法条依据。
+- 支持房屋租赁、劳动、买卖、服务、合作协议、借款六类合同，以及自定义合同
+- 支持按合同角色切换审查视角：承租人 / 出租人、劳动者 / 用人单位等
+- 五步审查：抽取条款 → 匹配法条 → 逐条评估 → 质量复核 → 生成报告
+- 111 条内置审查规则，覆盖高频高风险条款；规则可修改、停用、扩展，改完立即参与下一次审查
+- 本地知识库包含法规、判例、地方政策、税务口径和新规动态，先本地检索再交给模型判断
+- 输出五段式报告：总体概览、高风险详解、中风险详解、修改优先级、签约建议
+- 支持高 / 中 / 低风险清单、原文定位光束、综合评分、审查轨迹、人工复核状态
+- 报告可导出 Word 或打印，台账可导出 CSV / `.ics` 日历
 
----
+### 一个人的合同台账
 
-## 新特性 / What's New
+- 审查结果一键加入台账：名称、类型、状态、对方、金额、起止日期、续签日、多期付款节点
+- 工作台汇总 30 天内到期、续签和付款待办
+- 按状态、类型、关键词筛选；对方主体档案按合同聚合
+- 合同原件、补充协议、履约证据、付款凭证等材料可以挂在台账条目下，单份 ≤ 25MB
+- 所有数据默认只存在本机 IndexedDB，可导出 / 导入 JSON 备份
 
-- 🆕 **MySQL+RAG 双引擎法律问答** — 法律对话升级为轻量 Agent（Function Calling），能查法规也能查历史审查记录。问"我审过的合同里最常见风险是什么？"→ 跨合同统计分析；上传合同自动指纹匹配，秒知"这份审过没"。
-- **Redis 缓存层** — 同合同不重复审查，15份历史报告预热69条法规热点，秒级返回
-- **MySQL 持久化** — 审查结果自动入库，用户/合同/报告/风险点四表事务写入，三档风险三级提取
-- **LangGraph 引擎** — `agent_langgraph.py` 自定义 StateGraph，替代 `create_react_agent`
-- **流式审查** — `StreamingReviewRunner` 实时输出思考过程，不再黑盒等待
-- **CI/CD** — GitHub Actions 自动 Ruff 检查
-- **FastAPI 接口** — `api.py` 提供 REST API，告别纯命令行
-- **代码重构** — 业务逻辑抽离至 `service.py`，工具函数收拢至 `utils.py`
+### 文书、范本与版本对比
 
----
+- 六类文书起草：催款函、解除 / 终止通知、整改函、律师函（草稿）、续签提醒函、变更通知函
+- 从当前审查、历史记录或台账自动带入合同事实，只把事实和勾选条款交给模型
+- 六类合同范本本地生成，填关键信息即可得到可编辑初稿，支持导出 `.docx` 和送去审查
+- 版本对比：条款级对齐、差异高亮、风险数量与评分变化，支持导出对比报告
 
-## 架构 / Architecture
+### AI 助手与人工审批
 
-Supervisor 协调 5 个专业 Agent 的流水线，支持 SqliteSaver 断点恢复。
+- 8 个快捷模板：报告白话版、最危险 3 条、风险简报、谈判要点、修订说明、30 天到期、逾期催办、草稿润色
+- 按关键词、当前页面和模板偏好读取最多 2 个模块，默认只发摘要，勾选后才带合同全文
+- 发送前自动脱敏证件号、手机号、银行卡、邮箱和自定义名称
+- 全局「允许 AI 修改」默认关闭；本版只开放「文书草稿」一个写入目标
+- AI 只生成修改提案，审批中心展示参数、风险级别和行级 diff，批准后才写入；执行前留快照，可撤销
 
-```
-                         ┌──────────────────┐
-                         │   🧭 Supervisor   │
-                         │   质量判断 + 路由   │
-                         └────────┬─────────┘
-                                  │
-        ┌─────────────┬───────────┼───────────┬──────────┐
-        │             │           │           │          │
-   ┌────▼────┐  ┌─────▼────┐ ┌───▼───┐ ┌─────▼────┐ ┌───▼───┐
-   │📄 提取   │  │📚 法规   │ │⚖️ 评估 │ │🪞 反思   │ │📝 报告 │
-   │ Agent   │→│ Agent    │→│ Agent  │→│ Agent    │→│ Agent  │
-   │ 条款结构化│  │ 法条+判例 │ │ 三维评分│ │ 视角切换  │ │ 汇总输出│
-   └─────────┘  └──────────┘ └───┬───┘ └────┬────┘ └───┬───┘
-                                 │          │          │
-                                 │   ┌──────┘          │
-                                 │   │ 质量不通过→回退   │
-                                 │   ▼                 │
-                                 │ 🧭 Supervisor       │
-                                 │ 通过 → 继续          │
-                                 └─────────────────────┘
-```
+### 本机登录与隐私边界
 
-| 阶段 | Agent | 职责 |
-|------|-------|------|
-| 1. 提取 | `extraction_agent` | 从合同全文提取结构化条款 |
-| 2. 法规 | `regulation_agent` | 按合同类型检索法规+判例+政策 |
-| 3. 评估 | `assessment_agent` | 逐条三维评分（公平性/明确性/风险敞口） |
-| 4. 反思 | `reflection_agent` | 视角切换 + 质量检查，不通过回退到评估 |
-| 5. 报告 | `report_agent` | 汇总生成五段式审查报告 |
+- 首次使用创建本机用户名 / 密码，密码只存 WebCrypto PBKDF2-HMAC-SHA256 哈希
+- 创建时展示一次 16 位恢复码；忘记密码可用恢复码重设，业务数据保留
+- 登录会话存 `sessionStorage`，刷新保持，关闭标签页失效
+- 登录成功前不加载合同、台账、文书或审批记录
+- 恢复码也丢失时，只能输入 `RESET` 清空本机工作区，账号与业务数据一起删除
+- 这是本机访问锁，不是服务器鉴权；不防开发者工具和本机磁盘访问，登录页已明确写明
 
 ---
 
-## 支持的合同类型 / Supported Types
+## 界面预览
 
-房屋租赁 · 劳动合同 · 买卖合同 · 服务合同 · 合作协议 · 借款合同 · 自定义
+| 工作台 | 合同审查 |
+|:---:|:---:|
+| ![工作台](workbench/docs/screenshots/03-workbench.png) | ![合同审查](workbench/docs/screenshots/04-review-risks.png) |
+| **合同台账** | **AI 助手** |
+| ![合同台账](workbench/docs/screenshots/06-ledger.png) | ![AI 助手](workbench/docs/screenshots/08-assistant.png) |
+| **文书起草** | **审批中心** |
+| ![文书起草](workbench/docs/screenshots/07-documents.png) | ![审批中心](workbench/docs/screenshots/09-approvals.png) |
 
----
+[查看 15 张完整截图与逐页说明 →](workbench/docs/SCREENSHOTS.md)
 
-## 审查报告格式 / Report Format
-
-```
-1. 总体风险概览 — 高/中/低风险计数 + 综合评分（1-100）
-2. 高风险条款详解 — 原文 + 风险说明 + 法条依据 + 修改建议
-3. 需关注的中风险条款 — 同上格式
-4. 修改优先级建议 — P0 / P1 / P2 分级
-5. 签约建议 — 可签 / 修改后签 / 不建议签
-```
+> 截图来自真实构建产物，合同和金额为示例数据，审查输出为 mock 模型结果。
 
 ---
 
-## 快速开始 / Quick Start
+## 快速开始
+
+不需要安装依赖：
 
 ```bash
 git clone https://github.com/Nakoem/fayan-contract-review.git
 cd fayan-contract-review
-
-pip install -r requirements.txt
-
-cp .env.example .env
-# 编辑 .env，填入 DASHSCOPE_API_KEY（从 dashscope.console.aliyun.com 获取）
-# 可选：配置 REDIS_HOST 等 Redis 参数（不配置则自动降级为无缓存）
-
-# Web 界面
-streamlit run app.py
-
-# 或命令行
-python main.py sample_lease.txt "房屋租赁合同"
 ```
 
-浏览器打开 http://localhost:8501
+用 Chrome / Edge 打开：
 
-### Redis 缓存（可选）
+```text
+workbench/dist/index.html
+```
+
+第一次打开：
+
+1. 创建本机用户名和密码，保存一次性恢复码
+2. 右上角「设置」→ 选择模型服务商 → 填 API Key → 保存
+3. 粘贴合同、上传 PDF / Word / 照片，或点一份示例合同 → 选择合同类型和审查视角 → 开始审查
+
+也可以直接下载 [`workbench/dist/index.html`](workbench/dist/index.html) 单文件使用。合同原文只会发送给你选择的模型服务商；文件解析、台账、文书和附件默认留在本机。
+
+### 构建与测试
 
 ```bash
-docker run -d --name redis -p 6379:6379 redis:alpine
-# 启动 app.py 时自动从 15 份历史报告预热缓存
-```
+# 生成单文件 dist/index.html（内联 CSS / JS / PDF.js / Mammoth）
+python workbench/build.py
 
-### MySQL 持久化（可选）
+# 66 个 pytest 逻辑 / 构建测试
+python -m pytest workbench/tests -q
 
-```bash
-docker run -d --name mysql -p 3306:3306 -e MYSQL_ROOT_PASSWORD=root mysql:8.0
-# 首次启动会通过 db.py 自动建表，无需手动 CREATE TABLE
-```
-
----
-
-## Agent 工具集 / Tools
-
-### 合同审查 Agent（11个工具）
-
-| 工具 | 功能 |
-|------|------|
-| `extract_clauses` | 从合同全文提取结构化条款（10 个类别） |
-| `search_regulation` | 检索内置法规库（民法典 + 司法解释 + 行政法规） |
-| `search_case_law` | 检索法院判例（52 个真实判例要点） |
-| `check_local_policy` | 查询 5 城地方政策（北京/上海/深圳/广州/成都） |
-| `lookup_tax_rule` | 查询税务规则（增值税/个税/印花税/租金专票等） |
-| `web_search` | 联网搜索最新法规动态 |
-| `analyze_single_clause` | 逐条三维评分（公平性/明确性/风险敞口） |
-| `check_completeness` | 检查合同条款完整性，找出缺失项 |
-| `switch_perspective` | 切换视角（出租方↔承租方，用人单位↔劳动者） |
-| `generate_final_report` | 汇总生成五段式审查报告 |
-| `self_reflection` | 全局质量审核，发现错误和遗漏 |
-
-### 法律问答 Agent（1个工具，6种查询模式）
-
-| `query_review_history` | 模式 | 功能 |
-|------|------|------|
-| | `count` | 统计审查总数、平均分、按类型分布 |
-| | `top_risks` | 跨合同风险排行（支持 risk_level 筛选） |
-| | `list` | 合同列表（支持 score/recent 排序） |
-| | `detail` | 查具体合同的风险详情（原文+风险+建议） |
-| | `report` | 搜索审查报告全文 |
-| | `match` | 合同指纹匹配（Redis缓存 + MySQL回退） |
-
----
-
-## MCP 协议支持 / MCP Protocol
-
-法眼的 5 个搜索工具已封装为 MCP Server，可被 Claude Code、Cursor 等 AI 工具直接调用：
-
-```bash
-python mcp_server.py
-```
-
-在 `.mcp.json` 中配置：
-
-```json
-{
-  "mcpServers": {
-    "fayan": {
-      "command": "python",
-      "args": ["mcp_server.py"],
-      "cwd": "/path/to/contract_review"
-    }
-  }
-}
+# 158 项真 Chrome UI 冒烟（含登录、审查、台账、文书、AI 审批）
+node workbench/scripts/ui_smoke.mjs
 ```
 
 ---
 
-## 项目结构 / Project Structure
+## 工作流
 
-```
-contract_review/
-├── app.py                  # Streamlit Web 界面
-├── main.py                 # CLI 入口（调用 LangGraph 多Agent 引擎）
-├── agent_langgraph.py      # LangGraph 自定义 StateGraph 引擎
-├── api.py                  # FastAPI REST 接口
-├── service.py              # 业务逻辑层（审查执行器、文件处理、报告统计）
-├── llm_client.py           # LLM 客户端（OpenAI 兼容 API）
-├── prompts.py              # 全部提示词（Agent/分析/报告/完整性）
-├── tools.py                # 10 个工具 + 4 大知识库
-├── cache.py                # Redis 缓存层 + 历史报告预热
-├── db.py                   # MySQL 持久化层（用户/合同/报告/风险四表）
-├── utils.py                # 工具函数（报告清洗、格式校验）
-├── logger.py               # 日志输出管理
-├── chat_engine.py          # 对话引擎
-├── evaluate.py             # 评估脚本
-├── evaluate_helpers.py     # 评估辅助函数
-├── mcp_server.py           # MCP 协议 Server
-├── ocr_utils.py            # 合同照片 OCR（qwen3.6-flash）
-├── rag/
-│   ├── indexer.py          # 知识库构建（分块→嵌入→索引）
-│   ├── embedder.py         # 向量嵌入
-│   ├── vector_store.py     # ChromaDB 向量存储
-│   └── retriever.py        # 混合检索（向量+关键词+去重）
-├── scripts/               # 评估与基准测试脚本
-│   ├── evaluate.py
-│   ├── evaluate_helpers.py
-│   ├── benchmark_consistency.py
-│   └── known_risks/
-├── tests/
-│   ├── test_smoke.py       # 冒烟测试（25个）
-│   └── test_qa_history.py  # 法律问答历史查询测试（17个）
-├── .github/workflows/
-│   └── ci.yml              # GitHub Actions CI
-├── 审查报告/               # 15份历史审查报告（预热数据源）
-├── sample_lease.txt        # 样本合同 × 6
-├── requirements.txt
-└── .env.example
+```text
+合同文本 / PDF / DOCX / 照片
+        │
+        ▼  本地解析（扫描件可手动触发 OCR）
+┌─────────────────────────────────────┐
+│ 抽取条款 → 匹配法条 → 评估 → 复核 → 报告 │
+└─────────────────────────────────────┘
+        │
+        ├── 风险清单 / 五段式报告 / 审查轨迹
+        ├── 合同台账 / 关键日期 / 附件
+        ├── 文书草稿 / 合同范本 / 版本对比
+        └── AI 助手（只读）
+                 │
+                 ▼  改稿请求
+          修改提案 → 审批中心 → 批准执行 → 可撤销
 ```
 
 ---
 
-## 技术栈 / Tech Stack
+## 技术实现
 
-- **模型**: 阿里云百炼 Qwen-Plus / DeepSeek V4（OpenAI 兼容 API）
-- **Agent**: LangGraph Supervisor 多 Agent 流水线
-- **RAG**: ChromaDB 向量语义检索 + 关键词兜底 + 去重融合
-- **法律问答**: 轻量 Agent（Function Calling），Chroma + MySQL 双引擎混合检索
-- **数据库**: MySQL（审查记录持久化，三档风险自动提取入库）
-- **UI**: Streamlit（流式审查 + 历史管理）
-- **API**: FastAPI REST 接口
-- **协议**: MCP（Model Context Protocol）标准化工具接口
-- **CI/CD**: GitHub Actions
-- **部署**: Docker + Streamlit Cloud
+| 模块 | 实现 |
+|:---|:---|
+| 交付形态 | 单文件 `dist/index.html`，零外链、零 CDN、零后端 |
+| 前端 | 原生 JavaScript IIFE 模块，无框架、无构建工具链依赖 |
+| 模型接入 | 阿里云百炼 DashScope / DeepSeek，OpenAI 兼容接口，浏览器直连 |
+| 合同解析 | PDF.js + Mammoth，本地提取 PDF / DOCX / TXT / 图片 |
+| OCR | 多模态模型，PDF 本地渲染成页图，用户明确点击后才上传 |
+| 存储 | IndexedDB 主库 + 附件独立库；不可用时回退 `localStorage` |
+| 登录 | WebCrypto PBKDF2-HMAC-SHA256（310,000 次迭代），独立账号库 |
+| 报告导出 | 真 `.docx`（OOXML ZIP + altChunk）、打印样式 |
+| 测试 | pytest + Node 逻辑测试 + 真 Chrome headless UI 冒烟 |
+
+### 项目结构
+
+```text
+workbench/
+├─ dist/index.html         # 最终交付物（单文件）
+├─ src/
+│  ├─ app.js               # UI 逻辑 / 视图切换 / 审批中心
+│  ├─ auth.js              # 本机账号、PBKDF2、恢复码、会话
+│  ├─ login.js             # 登录 / 创建 / 恢复 / 清空状态机
+│  ├─ pipeline.js          # 五步审查流水线
+│  ├─ assistant.js         # AI 助手模板 / 上下文路由 / 修改提案
+│  ├─ storage.js           # IndexedDB + localStorage 降级
+│  ├─ attachments.js       # 附件独立库
+│  ├─ ledger.js            # 台账 / 提醒 / ICS / CSV
+│  ├─ documents.js         # 六类文书
+│  ├─ templates.js         # 合同范本
+│  ├─ compare.js           # 版本对比
+│  ├─ rule_store.js / rule_pack.js
+│  └─ data/                # 111 条规则（rules.js）+ 法规库 + 示例合同
+├─ docs/
+│  ├─ SCREENSHOTS.md       # 15 张界面截图与功能导览
+│  └─ screenshots/
+├─ scripts/                # UI 冒烟 / 解析 / 离线 / 验收脚本
+├─ tests/                  # pytest + 测试夹具
+└─ build.py                # 零依赖构建脚本
+```
 
 ---
 
-## 踩坑实录 / Lessons Learned
+## 设计取舍
 
-完整复盘见：[知乎发布版-法眼项目技术复盘.md](./知乎发布版-法眼项目技术复盘.md)
+- **单文件优先**：个人版的核心场景是「拿到就能用」，不要求用户装 Python、数据库或服务端
+- **本地优先**：合同、台账、文书、附件和 API Key 默认只存在本机；只有送审文本和用户主动触发的 OCR 图片会发给模型服务商
+- **人在回路**：AI 可以读、可以起草、可以提出修改，但不能绕过审批直接改工作区
+- **可核对**：每条风险带原文、法条依据和修改建议；报告可以导出、打印、逐条复核
+- **诚实边界**：本机登录不是服务器鉴权；AI 输出不构成法律意见，正式签约 / 发函前仍需执业律师复核
 
-1. **qwen-plus 的 JSON 地狱**（8 轮迭代 → 文本格式工具调用绕过）
-2. **DeepSeek 的 Markdown 执念**（JSON 完美但死也要输出 Markdown）
-3. **提示词"铁律"污染报告**（内部约束被逐字输出给用户）
-4. **Agent 自我总结覆盖工具结果**（`last_report` 无条件优先）
-5. **13 种合同类型回退到 6 种**（少即是多：提示词越短，格式越稳）
+---
+
+## 同仓库：法眼企业版
+
+工作台是 C 端单文件版；仓库同时保留法眼企业版——一个更完整的后端工程：
+
+- LangGraph Supervisor 协调 5 个专业 Agent
+- ChromaDB RAG + 关键词混合检索 + 52 个判例要点
+- MySQL 持久化 + Redis 缓存 + FastAPI REST 接口
+- MCP Server，可被 Claude Code、Cursor 等工具调用
+- Streamlit Web 界面 + 流式审查 + 断点恢复
+
+企业版详细说明、架构图、工具集和踩坑记录见：
+
+➡️ [法眼企业版 · Fayan](docs/FAYAN-ENTERPRISE.md)
 
 ---
 
