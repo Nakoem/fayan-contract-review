@@ -173,6 +173,7 @@ workbench/
 │  ├─ review.js       人工复核状态：finding 键 / 状态归一化 / 进度统计
 │  ├─ assistant.js    AI 助手：模板 / 模块路由 / 提示词 / Markdown / 修改提案与审批规则
 │  └─ app.js          UI 逻辑
+├─ design/            设计 tokens 与 5 张界面参考截图（不含导出包）
 ├─ vendor/            pdf.js / mammoth（含 LICENSE）
 ├─ build.py           零依赖构建脚本
 ├─ scripts/           冒烟 / 真调 / 解析 / 验收脚本
