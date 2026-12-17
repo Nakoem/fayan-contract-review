@@ -8,7 +8,7 @@
 [![Vanilla JS](https://img.shields.io/badge/frontend-vanilla%20JS-4E7A4E)](workbench/src/app.js)
 [![WebCrypto](https://img.shields.io/badge/auth-WebCrypto%20PBKDF2-5F7F55)](workbench/src/auth.js)
 [![IndexedDB](https://img.shields.io/badge/storage-IndexedDB-214C40)](workbench/src/storage.js)
-[![Tests](https://img.shields.io/badge/tests-71%20pytest%20%2B%20168%20UI-9DB58A)](#测试)
+[![Tests](https://img.shields.io/badge/tests-73%20pytest%20%2B%20168%20UI-9DB58A)](#测试)
 [![License](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 
 ![合同工作台首页](workbench/docs/screenshots/03-workbench.png)
@@ -139,7 +139,7 @@ workbench/dist/index.html
 # 生成单文件 dist/index.html（内联 CSS / JS / PDF.js / Mammoth）
 python workbench/build.py
 
-# 71 个 pytest 逻辑 / 构建测试
+# 73 个 pytest 逻辑 / 构建测试
 python -m pytest workbench/tests -q
 
 # 168 项真 Chrome UI 冒烟（含登录、新建工作区、自定义确认框、审查、台账、文书、AI 审批）

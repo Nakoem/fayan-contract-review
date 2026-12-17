@@ -210,7 +210,7 @@ AI 的写入提案在这里单次授权：
 | 存储 | IndexedDB 主库 + 附件独立库 + `localStorage` 降级 |
 | 登录 | WebCrypto PBKDF2，独立账号库，`sessionStorage` 会话 |
 | 文档 | PDF.js + Mammoth 本地解析；Word 导出走 OOXML |
-| 测试 | 71 个 pytest 逻辑 / 构建测试 + 168 项真 Chrome UI 冒烟 |
+| 测试 | 73 个 pytest 逻辑 / 构建测试 + 168 项真 Chrome UI 冒烟 |
 
 更多实现细节见 [README](../README.md)，登录设计见 [PRD-登录页](../PRD-登录页.md)。
 

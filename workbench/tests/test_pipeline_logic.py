@@ -368,12 +368,14 @@ def test_ledger_extract():
             assert.strictEqual(loan.counterparty, '陈建国');
             assert.strictEqual(loan.amount, '200000');
             assert(loan.note.indexOf('年利率') >= 0);
+            assert.strictEqual(loan.endDate, '2028-04-09');
 
             const cooperation = WB.Ledger.extractDraft(samples.cooperation, {
               contractType: '合作协议', stance: 'partyA', now
             });
             assert.strictEqual(cooperation.counterparty, '杭州潮汐科技有限公司');
             assert(cooperation.note.indexOf('期限') >= 0);
+            assert.strictEqual(cooperation.endDate, '2031-05-14');
 
             // 非模板写法：角色在前、无甲乙双方、金额用大写、服务费/供方需方
             const roleFirst = WB.Ledger.extractDraft(
@@ -1908,6 +1910,159 @@ def test_stance_party_name():
             const variant = ['出租方(甲方)：上海某某科技有限公司（以下简称“甲方”）', '承租方（乙方）：李四（以下简称“乙方”）'].join(String.fromCharCode(10));
             assert.strictEqual(WB.stancePartyName(variant, '房屋租赁合同', 'tenant'), '李四');
             assert.strictEqual(WB.stancePartyName(variant, '房屋租赁合同', 'landlord'), '上海某某科技有限公司');
+            """,
+            "console.log('OK');",
+        ]
+    )
+    out = subprocess.run(
+        [node, "-e", script],
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        cwd=str(ROOT),
+    )
+    assert out.returncode == 0, out.stderr
+    assert "OK" in out.stdout
+
+
+def test_ledger_extract_realistic_milestones():
+    """真实感买卖合同 / 服务合同没有“X 至 Y”期限时，按启动日 + 最晚履行节点识别日期。"""
+    node = _node()
+    script = "\n".join(
+        [
+            "const assert = require('node:assert');",
+            "const fs = require('node:fs');",
+            "const path = require('node:path');",
+            _require("ledger.js"),
+            "const WB = globalThis.WB;",
+            """
+            const now = new Date(2026, 11, 17);
+            const dir = path.join('samples', 'realistic');
+            const sales = fs.readFileSync(path.join(dir, '03_设备买卖合同_锐衡精密.txt'), 'utf8');
+            const saleDraft = WB.Ledger.extractDraft(sales, { contractType: '买卖合同', stance: 'buyer', now });
+            assert.strictEqual(saleDraft.startDate, '2026-12-05');
+            assert.strictEqual(saleDraft.endDate, '2027-02-28');
+            assert(saleDraft.note.indexOf('质量保证期12个月，自终验合格之日起计算') >= 0);
+
+            const service = fs.readFileSync(path.join(dir, '04_数据平台服务合同_栖川数字.txt'), 'utf8');
+            const serviceDraft = WB.Ledger.extractDraft(service, { contractType: '服务合同', stance: 'client', now });
+            assert.strictEqual(serviceDraft.startDate, '2026-12-01');
+            assert.strictEqual(serviceDraft.endDate, '2027-05-15');
+            assert(serviceDraft.note.indexOf('首年运维期自终验通过之日起计算，期限12个月') >= 0);
+
+            const mixed = WB.Ledger.extractDraft(
+            '项目自2026年1月1日启动。 应于2026年2月1日前支付首付款。 2026年12月31日前完成终验。',
+              { contractType: '服务合同', stance: 'client', now }
+            );
+            assert.strictEqual(mixed.startDate, '2026-01-01');
+            assert.strictEqual(mixed.endDate, '2026-12-31', '付款日期不应被当成到期日');
+
+            const explicitEnd = WB.Ledger.extractDraft(
+              '项目自2026年3月1日启动，有效期至2026年11月30日。',
+              { contractType: '服务合同', stance: 'client', now }
+            );
+            assert.strictEqual(explicitEnd.startDate, '2026-03-01');
+            assert.strictEqual(explicitEnd.endDate, '2026-11-30');
+
+            const noteCases = [
+              ['01_房屋租赁合同_锦澜中心.txt', '房屋租赁合同', 'tenant', '装修免租期 45日'],
+              ['02_劳动合同_星禾科技.txt', '劳动合同', 'employee', '竞业限制 12个月'],
+              ['05_联合运营合作协议_山野里.txt', '合作协议', 'partyA', '合作保证金 50,000 元'],
+              ['05_联合运营合作协议_山野里.txt', '合作协议', 'partyA', '自动续期 1年，最多2次'],
+              ['06_借款合同_森屿餐饮.txt', '借款合同', 'lender', '保证期间 3年'],
+              ['06_借款合同_森屿餐饮.txt', '借款合同', 'lender', '提前还款补偿 1%']
+            ];
+            for (const [file, type, stance, needle] of noteCases) {
+              const text = fs.readFileSync(path.join(dir, file), 'utf8');
+              const draft = WB.Ledger.extractDraft(text, { contractType: type, stance, now });
+              assert(draft.note.indexOf(needle) >= 0, file + ' 备注缺少：' + needle + ' / ' + draft.note);
+            }
+            """,
+            "console.log('OK');",
+        ]
+    )
+    out = subprocess.run(
+        [node, "-e", script],
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        cwd=str(ROOT),
+    )
+    assert out.returncode == 0, out.stderr
+    assert "OK" in out.stdout
+
+
+def test_ledger_extract_generic_contract_wording():
+    """非示例合同：只写期限没写截止日、中文数字期限、试用期区间、月末与闰日。"""
+    node = _node()
+    script = "\n".join(
+        [
+            "const assert = require('node:assert');",
+            _require("ledger.js"),
+            "const WB = globalThis.WB;",
+            "const now = new Date(2026, 11, 17);",
+            """
+            const lease = WB.Ledger.extractDraft(
+              '房屋租赁合同\\n出租人（甲方）：周岚\\n承租人（乙方）：顾北\\n租赁期限为三年，自2027年3月1日起，租金按月支付。\\n月租金为人民币6,500元。乙方支付租赁押金人民币13,000元。\\n甲方给予乙方免租期30天。租金每月5日前支付。\\n签订日期：2026年12月20日',
+              { contractType: '房屋租赁合同', stance: 'tenant', now }
+            );
+            assert.strictEqual(lease.counterparty, '周岚');
+            assert.strictEqual(lease.startDate, '2027-03-01');
+            assert.strictEqual(lease.endDate, '2030-02-28');
+            assert(lease.note.indexOf('期限 3年') >= 0, lease.note);
+            assert(lease.note.indexOf('租赁押金 13,000 元') >= 0, lease.note);
+            assert(lease.note.indexOf('装修免租期 30天') >= 0, lease.note);
+            assert(lease.note.indexOf('到期日期按期限推算') >= 0, lease.note);
+
+            const service = WB.Ledger.extractDraft(
+              '技术服务合同\\n委托方（甲方）：青禾文保科技有限公司\\n受托方（乙方）：云岚软件有限公司\\n合同期限：自2027年4月15日起，为期18个月。\\n服务费总额：人民币360,000元（含税）。\\n签订日期：2027年4月1日',
+              { contractType: '服务合同', stance: 'client', now }
+            );
+            assert.strictEqual(service.counterparty, '云岚软件有限公司');
+            assert.strictEqual(service.startDate, '2027-04-15');
+            assert.strictEqual(service.endDate, '2028-10-14', '开始日不应被当成到期日');
+            assert(service.note.indexOf('期限 18个月') >= 0, service.note);
+
+            const employment = WB.Ledger.extractDraft(
+              '劳动合同\\n甲方（用人单位）：海盐新材料有限公司\\n乙方（劳动者）：沈知夏\\n试用期自2027年1月1日至2027年3月31日止。\\n本合同期限为3年，自2027年1月1日起。\\n月工资为人民币9,500元，试用期3个月。\\n签订日期：2026年12月20日',
+              { contractType: '劳动合同', stance: 'employee', now }
+            );
+            assert.strictEqual(employment.startDate, '2027-01-01');
+            assert.strictEqual(employment.endDate, '2029-12-31', '试用期区间不应作为合同期限');
+            assert(employment.note.indexOf('期限 3年') >= 0, employment.note);
+
+            const loan = WB.Ledger.extractDraft(
+              '个人借款合同\\n甲方（出借人）：许南\\n乙方（借款人）：方予安\\n借款金额：人民币150,000元。\\n借款期限自2027年2月1日起算，共24个月，年利率6.5%。',
+              { contractType: '借款合同', stance: 'lender', now }
+            );
+            assert.strictEqual(loan.startDate, '2027-02-01');
+            assert.strictEqual(loan.endDate, '2029-01-31');
+            assert(loan.note.indexOf('年利率 6.5%') >= 0, loan.note);
+            assert(loan.note.indexOf('期限 24个月') >= 0, loan.note);
+
+            const labelDate = WB.Ledger.extractDraft(
+              '合作合同\\n甲方：东海文旅有限公司\\n乙方：蓝湾运营有限公司\\n合同期限 2027年6月1日，为期2年。',
+              { contractType: '合作协议', stance: 'partyA', now }
+            );
+            assert.strictEqual(labelDate.startDate, '2027-06-01');
+            assert.strictEqual(labelDate.endDate, '2029-05-31');
+            assert(labelDate.note.indexOf('期限 2年') >= 0, labelDate.note);
+
+            const explicitEnd = WB.Ledger.extractDraft(
+              '设备采购合同\\n供方：北辰机电有限公司\\n需方：临江食品有限公司\\n合同总价：￥280,000元。\\n本合同自2027年1月10日起生效，有效期至2027年10月31日。\\n需方于2027年1月20日前支付预付款30%（84,000元）。',
+              { contractType: '买卖合同', stance: 'buyer', now }
+            );
+            assert.strictEqual(explicitEnd.counterparty, '北辰机电有限公司');
+            assert.strictEqual(explicitEnd.startDate, '2027-01-10');
+            assert.strictEqual(explicitEnd.endDate, '2027-10-31');
+            assert.strictEqual(explicitEnd.paymentDate, '2027-01-20');
+
+            const leap = WB.Ledger.extractDraft(
+              '服务合同\\n甲方（委托方）：甲科技\\n乙方（受托方）：乙数据\\n服务期限为1年，自2028年2月29日起。',
+              { contractType: '服务合同', stance: 'client', now }
+            );
+            assert.strictEqual(leap.startDate, '2028-02-29');
+            assert.strictEqual(leap.endDate, '2029-02-28');
             """,
             "console.log('OK');",
         ]

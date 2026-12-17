@@ -137,7 +137,7 @@ python workbench/build.py
 
 ### 测试
 
-当前：71 个 pytest 逻辑 / 构建测试，168 项真 Chrome UI 冒烟。
+当前：73 个 pytest 逻辑 / 构建测试，168 项真 Chrome UI 冒烟。
 
 ```bash
 # 规则 schema + 构建产物

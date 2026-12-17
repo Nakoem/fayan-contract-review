@@ -475,8 +475,50 @@
     return `${y}-${pad(mo)}-${pad(d)}`;
   }
 
+  function parseCount(token) {
+    const s = String(token || "").trim();
+    if (/^\d+$/.test(s)) return Number(s);
+    return chineseNumber(s);
+  }
+
+  function durationFromMatch(m) {
+    const n1 = parseCount(m[1]);
+    const months = m[2] === "年" ? n1 * 12 + (m[3] ? parseCount(m[3]) : 0) : n1;
+    return months > 0 && months <= 1200 ? months : 0;
+  }
+
+  /** 从“租赁期限为3年”“借款期限为24个月，自X起”“合同期限：自X起，为期18个月”等表述提取总月数。 */
+  function extractDurationMonths(text) {
+    const src = String(text || "");
+    const labelRe = /(?:租赁期限|租赁期|租期|合同期限|合同期|合作期限|合作期|借款期限|服务期限|服务期|履行期限|聘用期限|项目期限|有效期|工期)/g;
+    const directRe = /^\s*(?:为|是|共|计|[:：])?\s*([0-9]+|[零〇一二三四五六七八九十两]+)\s*(年|个月|月)(?:\s*零?\s*([0-9]+|[零〇一二三四五六七八九十两]+)\s*(个月|月))?/;
+    const sentenceRe = /(?:期限|为期|总计|共计|合计|共)\s*(?:为|是)?\s*([0-9]+|[零〇一二三四五六七八九十两]+)\s*(年|个月|月)(?:\s*零?\s*([0-9]+|[零〇一二三四五六七八九十两]+)\s*(个月|月))?/;
+    let lm;
+    while ((lm = labelRe.exec(src))) {
+      const tail = src.slice(lm.index + lm[0].length);
+      const direct = directRe.exec(tail);
+      if (direct) {
+        const months = durationFromMatch(direct);
+        if (months) return months;
+      }
+      // 只在“期限：自X起，为期N年”“合同期限 2027年X月X日，为期N年”这类句型里兜底，
+      // 避免把正文里的“为期”误当成合同期限。
+      if (!/^\s*(?:[:：是为自]|\d{4}\s*[年./-])/.test(tail)) continue;
+      const stop = tail.search(/[。；;\n]/);
+      if (stop >= 0 && stop > 80) continue;
+      const sentence = stop >= 0 ? tail.slice(0, stop) : tail.slice(0, 80);
+      const inSentence = sentenceRe.exec(sentence);
+      if (inSentence) {
+        const months = durationFromMatch(inSentence);
+        if (months) return months;
+      }
+    }
+    return 0;
+  }
+
   function extractTerm(text) {
     const src = String(text || "");
+    const durationMonths = extractDurationMonths(src);
     const rangeRe = new RegExp(`(${DATE_SRC})\\s*(?:起|开始)?[，,\\s]*(?:至|到|—|–|~|～|-)\\s*(${DATE_SRC})`, "g");
     let best = null;
     let m;
@@ -488,23 +530,68 @@
       let score = 0;
       if (/(合同期限|租赁期|租期|服务期|合作期限|借款期限|履行期限|有效期|合同期)/.test(context)) score += 3;
       if (/(试用期|保修期|质保期|保密期|付款期|通知期)/.test(context)) score -= 3;
+      if (score < 0) continue;
       if (!best || score > best.score) best = { start, end, score };
     }
-    if (best) return { start: best.start, end: best.end, source: "range" };
+    if (best) return { start: best.start, end: best.end, source: "range", durationMonths };
+
+    // 没有“X 至 Y”时，先尝试识别单点起始日，如“项目自2026年12月1日启动”。
+    let start = "";
+    const startRe = new RegExp(`(?:自|从)\\s*(${DATE_SRC})\\s*(?:起|开始|启动|生效|执行)`, "g");
+    while ((m = startRe.exec(src))) {
+      const d = normalizeDateToken(m[1]);
+      if (d && (!start || d < start)) start = d;
+    }
+    if (!start) {
+      // 兼容“合同期限 2027年1月1日，为期3年”这类不带“自…起”的写法。
+      const labelStartRe = new RegExp(
+        `(?:租赁期限|租赁期|租期|合同期限|合同期|合作期限|合作期|借款期限|服务期限|服务期|履行期限|聘用期限|项目期限)\\s*(?:[:：]|为|是)?\\s*(?:自|从)?\\s*(${DATE_SRC})`
+      );
+      const labelMatch = labelStartRe.exec(src);
+      if (labelMatch) start = normalizeDateToken(labelMatch[1]);
+    }
 
     const endRe = new RegExp(`(?:有效期至|截止(?:日期)?|终止日期|到期日)[^。\\n]{0,8}?(${DATE_SRC})`);
     const endMatch = endRe.exec(src);
     if (endMatch) {
       const end = normalizeDateToken(endMatch[1]);
-      if (end) return { start: "", end, source: "end" };
+      if (end) return { start, end, source: "end", durationMonths };
     }
-    return { start: "", end: "", source: "" };
+
+    // 兼容常见的单点履行节点：到期日取交付/验收/上线等最晚履行节点。
+    const dateRe = new RegExp(DATE_SRC, "g");
+    const negCtx = /(签订|签署|签约|签字|付款|支付|预付|首付|质保|保修|试用|通知|租金|利息|还款|放款|到账|汇款)/;
+    const posCtx = /(交付|交货|到货|验收|终验|初验|上线|竣工|完成|结束|履行完毕|服务期限|合同期限|有效期)/;
+    let milestone = "";
+    while ((m = dateRe.exec(src))) {
+      const d = normalizeDateToken(m[0]);
+      if (!d || d === start) continue;
+      const rawBefore = src.slice(Math.max(0, m.index - 30), m.index);
+      const beforeCut = Math.max(
+        rawBefore.lastIndexOf("。"), rawBefore.lastIndexOf("；"),
+        rawBefore.lastIndexOf(";"), rawBefore.lastIndexOf("\n")
+      );
+      const before = rawBefore.slice(beforeCut + 1);
+      const rawAfter = src.slice(m.index + m[0].length, m.index + m[0].length + 30);
+      const stop = rawAfter.search(/[。；;\n]/);
+      const after = stop >= 0 ? rawAfter.slice(0, stop) : rawAfter;
+      const around = before + after;
+      if (negCtx.test(around) || !posCtx.test(around)) continue;
+      if (!milestone || d > milestone) milestone = d;
+    }
+    if (start || milestone) return { start, end: milestone, source: "milestone", durationMonths };
+    return { start: "", end: "", source: "", durationMonths };
   }
 
   function extractSignDate(text) {
+    const src = String(text || "");
     const re = new RegExp(`(?:签订|签署|签约|签字)日期\\s*[:：]?\\s*(${DATE_SRC})`);
-    const m = re.exec(String(text || ""));
-    return m ? normalizeDateToken(m[1]) : "";
+    const m = re.exec(src);
+    if (m) return normalizeDateToken(m[1]);
+    // 签署页常见的单独“日期：YYYY年M月D日”行
+    const lineRe = new RegExp(`(?:^|\\n)\\s*日期\\s*[:：]\\s*(${DATE_SRC})\\s*(?=\\n|$)`);
+    const lineMatch = lineRe.exec(src);
+    return lineMatch ? normalizeDateToken(lineMatch[1]) : "";
   }
 
   function daysInMonth(year, monthIndex) {
@@ -708,26 +795,70 @@
     const src = String(text || "");
     const parts = [];
     if (info.startFromSign) parts.push("开始日期按签订日期带入");
-    const deposit = firstMoney(src, [
-      /押金[^。\n，,；;]{0,12}?(?:人民币|¥|￥)\s*(\d[\d,]*(?:\.\d+)?)\s*(万元|元)?/,
-      /押金[^。\n，,；;]{0,12}?(\d[\d,]*(?:\.\d+)?)\s*(万元|元)/,
-    ]);
-    if (deposit != null) parts.push(`押金 ${moneyDisplay(deposit)} 元`);
+    if (info.endDerived) parts.push("到期日期按期限推算");
+    const depositMatch =
+      /((?:合作|履约|租赁|装修)?(?:押金|保证金))[^。\n，,；;]{0,12}?(?:人民币|¥|￥)\s*(\d[\d,]*(?:\.\d+)?)\s*(万元|元)?/.exec(src) ||
+      /((?:合作|履约|租赁|装修)?(?:押金|保证金))[^。\n，,；;]{0,12}?(\d[\d,]*(?:\.\d+)?)\s*(万元|元)/.exec(src);
+    if (depositMatch) {
+      const deposit = moneyValue(depositMatch[2], depositMatch[3] || "元");
+      if (deposit != null) parts.push(`${depositMatch[1]} ${moneyDisplay(deposit)} 元`);
+    }
     const rate = /(?:年利率|年化利率)(?:为|是)?\s*([\d.]+)\s*%/.exec(src);
     if (rate) parts.push(`年利率 ${rate[1]}%`);
     const probation = /试用期(?:为|是)?\s*(\d+)\s*(个月|月|年)/.exec(src);
     if (probation) parts.push(`试用期 ${probation[1]}${probation[2]}`);
-    const term = /(?:租赁期|租期|合同期限|合作期限|借款期限|服务期|履行期限|有效期)(?:为|是|共|计|[:：])?\s*(\d{1,3}|[一二三四五六七八九十两]+)\s*(年|个月|月)/.exec(src);
-    if (term) parts.push(`期限 ${term[1]}${term[2]}`);
+    const term = /(?:租赁期限|租赁期|租期|合同期限|合同期|合作期限|合作期|借款期限|服务期限|服务期|履行期限|聘用期限|项目期限|有效期)(?:为|是|共|计|[:：])?\s*(\d{1,3}|[零〇一二三四五六七八九十两]+)\s*(年|个月|月)/.exec(src);
+    if (term) {
+      const count = parseCount(term[1]);
+      if (count) parts.push(`期限 ${count}${term[2]}`);
+    }
     if (!term) {
-      const span = /(?:为期|期限为)\s*(\d+)\s*(个月|年)/.exec(src);
-      if (span) parts.push(`期限 ${span[1]}${span[2]}`);
+      const span = /(?:为期|期限为|共计?|总计)\s*(?:为|是)?\s*([0-9]+|[零〇一二三四五六七八九十两]+)\s*(个月|年)/.exec(src);
+      const count = span ? parseCount(span[1]) : 0;
+      if (count) parts.push(`期限 ${count}${span[2]}`);
+    }
+    const freeRent =
+      /(\d+)\s*(日|天|个月|月)\s*(?:装修)?免租期/.exec(src) ||
+      /(?:装修)?免租期(?:为|是)?\s*(\d+)\s*(日|天|个月|月)/.exec(src);
+    if (freeRent) parts.push(`装修免租期 ${freeRent[1]}${freeRent[2]}`);
+    const noncompete = /竞业(?:限制|禁止)(?:期限|期间)(?:为|是)?[^。\n]{0,20}?(\d+)\s*(个月|月|年)/.exec(src);
+    if (noncompete) parts.push(`竞业限制 ${noncompete[1]}${noncompete[2]}`);
+    const autoRenew = /自动(?:续期|续约|展期)(?:为|是)?\s*(\d+)\s*(年|个月|月)/.exec(src);
+    if (autoRenew) {
+      const renewTimes = /自动(?:续期|续约|展期)(?:次数)?(?:不超过|最多|上限为?)?\s*(\d+)\s*次/.exec(src);
+      parts.push(`自动续期 ${autoRenew[1]}${autoRenew[2]}${renewTimes ? `，最多${renewTimes[1]}次` : ""}`);
+    }
+    const guarantee = /保证期间(?:为|是)?[^。\n]{0,30}?(\d+)\s*(个月|月|年)/.exec(src);
+    if (guarantee) parts.push(`保证期间 ${guarantee[1]}${guarantee[2]}`);
+    const prepay = /提前(?:还款|偿还|还贷)[^。\n]{0,40}?(\d+(?:\.\d+)?)\s*%/.exec(src);
+    if (prepay) parts.push(`提前还款补偿 ${prepay[1]}%`);
+    const opsAfter = /((?:首年|第一年)?\s*(?:运维期|质保期|保修期|质量保证期|售后服务期))\s*自([^，。；;\n]{1,30}?)起(?:计算|算)?\s*[，,]?\s*期限(?:为|是)?\s*(\d+)\s*(个月|月|年)/.exec(src);
+    const opsBefore = opsAfter
+      ? null
+      : /((?:首年|第一年)?\s*(?:运维期|质保期|保修期|质量保证期|售后服务期))\s*(?:为|是)?\s*(\d+)\s*(个月|月|年)\s*[，,]?\s*自([^，。；;\n]{1,30}?)起(?:计算|算)?/.exec(src);
+    if (opsAfter) {
+      parts.push(`${opsAfter[1].replace(/\s+/g, "")}自${opsAfter[2]}起计算，期限${opsAfter[3]}${opsAfter[4]}`);
+    } else if (opsBefore) {
+      parts.push(`${opsBefore[1].replace(/\s+/g, "")}${opsBefore[2]}${opsBefore[3]}，自${opsBefore[4]}起计算`);
     }
     if (info.schedule) parts.push(info.schedule);
     if (/含税/.test(src)) parts.push("含税");
     const split = /甲方[^。\n]{0,12}?享有\s*(\d+)%[^。\n]{0,20}?乙方[^。\n]{0,12}?享有\s*(\d+)%/.exec(src);
     if (split) parts.push(`分成 ${split[1]}%/${split[2]}%`);
     return parts.join("；").slice(0, 300);
+  }
+
+  /** 按“起始日 + 期限，起始日计入”推算到期日：2026-12-01 起 3 年 → 2029-11-30。 */
+  function endFromDuration(iso, months) {
+    const p = String(iso).split("-").map(Number);
+    const total = p[0] * 12 + (p[1] - 1) + months;
+    const y = Math.floor(total / 12);
+    const m = total % 12;
+    const last = new Date(y, m + 1, 0).getDate();
+    if (p[2] > last) return `${y}-${pad(m + 1)}-${pad(last)}`; // 到期月无对应日 → 取月末
+    const dt = new Date(y, m, p[2], 12, 0, 0, 0);
+    dt.setDate(dt.getDate() - 1);
+    return isoFromDate(dt);
   }
 
   function extractDraft(text, options) {
@@ -746,6 +877,13 @@
       startDate = signDate;
       startFromSign = true;
     }
+    let endDate = term.end;
+    let endDerived = false;
+    // 合同只写了“期限 3 年 / 24 个月”而没有截止日时，按起始日推算到期日。
+    if (!endDate && startDate && term.durationMonths) {
+      endDate = endFromDuration(startDate, term.durationMonths);
+      endDerived = true;
+    }
     const amount = money.total != null
       ? String(money.total)
       : money.monthly != null
@@ -759,20 +897,20 @@
           ? String(money.percent)
           : "";
     // 合同已经到期时，不再提示一个到期日之后的付款节点。
-    const paymentDate = payment.date && term.end && payment.date > term.end ? "" : payment.date;
+    const paymentDate = payment.date && endDate && payment.date > endDate ? "" : payment.date;
     return {
       counterparty: pickCounterparty(parties, stance, contractType),
       sender: pickSender(parties, stance, contractType),
       amount,
       startDate,
-      endDate: term.end,
+      endDate,
       renewalDate: "",
       paymentDate,
       paymentAmount,
       payments: paymentDate
         ? [{ id: "auto", date: paymentDate, amount: paymentAmount, note: "" }]
         : [],
-      note: extractNote(src, { startFromSign, schedule: payment.schedule }),
+      note: extractNote(src, { startFromSign, endDerived, schedule: payment.schedule }),
     };
   }
 
