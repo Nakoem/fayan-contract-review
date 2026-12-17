@@ -1977,6 +1977,13 @@ def test_ledger_extract_realistic_milestones():
               const draft = WB.Ledger.extractDraft(text, { contractType: type, stance, now });
               assert(draft.note.indexOf(needle) >= 0, file + ' 备注缺少：' + needle + ' / ' + draft.note);
             }
+
+            const leaseText = fs.readFileSync(path.join(dir, '01_房屋租赁合同_锦澜中心.txt'), 'utf8');
+            const leaseDraft = WB.Ledger.extractDraft(leaseText, {
+              contractType: '房屋租赁合同', stance: 'tenant', now
+            });
+            assert.strictEqual(leaseDraft.amount, '26,800/月', '物业费每平方米单价不应盖过月租金');
+            assert.strictEqual(leaseDraft.paymentAmount, '26800');
             """,
             "console.log('OK');",
         ]
@@ -2063,6 +2070,24 @@ def test_ledger_extract_generic_contract_wording():
             );
             assert.strictEqual(leap.startDate, '2028-02-29');
             assert.strictEqual(leap.endDate, '2029-02-28');
+
+            const perUnitLease = WB.Ledger.extractDraft(
+              '房屋租赁合同\\n甲方（出租方）：甲公司\\n乙方（承租方）：乙公司\\n物业服务费按建筑面积每月每平方米18元计收，由乙方承担。\\n月租金为人民币26,800元。',
+              { contractType: '房屋租赁合同', stance: 'tenant', now }
+            );
+            assert.strictEqual(perUnitLease.amount, '26,800/月');
+
+            const perUnitService = WB.Ledger.extractDraft(
+              '服务合同\\n甲方（委托方）：甲公司\\n乙方（受托方）：乙公司\\n服务费按18元/平方米·月计收。\\n合同总价：人民币500,000元。',
+              { contractType: '服务合同', stance: 'client', now }
+            );
+            assert.strictEqual(perUnitService.amount, '500000', '明确合同总价应盖过按面积计收的服务费单价');
+
+            const strongTotal = WB.Ledger.extractDraft(
+              '服务合同\\n甲方（委托方）：甲公司\\n乙方（受托方）：乙公司\\n首年运维服务费100,000元，数据中台建设费760,000元。\\n本合同含税总价为人民币860,000元。',
+              { contractType: '服务合同', stance: 'client', now }
+            );
+            assert.strictEqual(strongTotal.amount, '860000');
             """,
             "console.log('OK');",
         ]

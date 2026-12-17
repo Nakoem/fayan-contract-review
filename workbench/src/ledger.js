@@ -662,17 +662,44 @@
     return unit === "万元" ? Math.round(n * 10000) : n;
   }
 
-  function moneyFrom(text, re) {
-    const m = re.exec(String(text || ""));
-    return m ? moneyValue(m[1], m[2]) : null;
+  // 排除“物业服务费按建筑面积每月每平方米18元”“服务费按18元/平方米计收”这类单价。
+  const PER_UNIT_RE = /每(?:平方米|平米|平方|人|天|日|小时|台|件|次|度|吨)|单价|平方|平米|建筑面积/;
+  const PER_UNIT_AFTER_RE = /^\s*[/／]\s*(?:平方米|平米|平方|月|日|天|人|小时|台|件|次)/;
+
+  /** 找出某条金额正则的全部有效匹配，剔除单价写法。 */
+  function moneyMatches(text, re) {
+    const src = String(text || "");
+    const g = new RegExp(re.source, "g");
+    const out = [];
+    let m;
+    while ((m = g.exec(src))) {
+      const span = m[0];
+      const after = src.slice(m.index + span.length, m.index + span.length + 12);
+      if (PER_UNIT_RE.test(span) || PER_UNIT_AFTER_RE.test(after)) continue;
+      const value = moneyValue(m[1], m[2]);
+      if (value == null) continue;
+      // 单说“服务费”可能是物业/运维等分项费用；有“合同总价/服务费总额”等明确总额时优先用后者。
+      const weak = /^服务费(?!总额|总计|合计|总价)/.test(span);
+      out.push({ value, weak, index: m.index });
+    }
+    return out;
   }
 
-  function firstMoney(text, list) {
+  function filteredMoney(text, list) {
     for (let i = 0; i < list.length; i++) {
-      const value = moneyFrom(text, list[i]);
-      if (value != null) return value;
+      const matches = moneyMatches(text, list[i]);
+      if (matches.length) return matches[0].value;
     }
     return null;
+  }
+
+  function extractTotal(text) {
+    const all = [...moneyMatches(text, TOTAL_RE), ...moneyMatches(text, TOTAL_UNIT_RE)];
+    const strong = all.filter((x) => !x.weak);
+    const pool = strong.length ? strong : all;
+    if (!pool.length) return null;
+    pool.sort((a, b) => a.index - b.index);
+    return pool[0].value;
   }
 
   function moneyText(value) {
@@ -777,11 +804,11 @@
   }
 
   function extractMoney(text) {
-    let total = firstMoney(text, [TOTAL_RE, TOTAL_UNIT_RE]);
+    let total = extractTotal(text);
     if (total == null) total = firstCnMoney(text, [TOTAL_CN_RE]);
-    let monthly = firstMoney(text, [MONTHLY_RE, MONTHLY_UNIT_RE]);
+    let monthly = filteredMoney(text, [MONTHLY_RE, MONTHLY_UNIT_RE]);
     if (monthly == null) monthly = firstCnMoney(text, [MONTHLY_CN_RE]);
-    let first = firstMoney(text, [FIRST_TOTAL_RE, FIRST_LABEL_RE, FIRST_UNIT_RE]);
+    let first = filteredMoney(text, [FIRST_TOTAL_RE, FIRST_LABEL_RE, FIRST_UNIT_RE]);
     if (first == null) first = firstCnMoney(text, [FIRST_CN_RE]);
     return {
       total,
