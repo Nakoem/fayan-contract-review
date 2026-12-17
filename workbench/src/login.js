@@ -420,9 +420,12 @@
       refs.newAck.focus();
       return;
     }
-    const confirmed = root.confirm(
-      "确认清空当前本机工作区并创建新账号？旧账号、合同、台账、文书、设置和 API Key 都无法恢复。"
-    );
+    const confirmed = await WB.confirm({
+      title: "清空当前工作区并创建新账号？",
+      message: "旧账号、合同、台账、文书、规则、审批记录、设置和 API Key 都将删除，无法恢复。",
+      confirmText: "清空并继续",
+      tone: "danger",
+    });
     if (!confirmed) return;
 
     setBusy(true, "new");
@@ -463,9 +466,12 @@
 
   async function resetWorkspace() {
     if (busy || !account || refs.resetInput.value !== "RESET") return;
-    const confirmed = root.confirm(
-      "最后一次确认：会删除本机账号、合同、台账、文书、规则、审批记录和设置，且无法撤销。继续？"
-    );
+    const confirmed = await WB.confirm({
+      title: "确认清空本机工作区？",
+      message: "本机账号、合同、台账、文书、规则、审批记录和设置都会被删除，且无法撤销。",
+      confirmText: "确认清空",
+      tone: "danger",
+    });
     if (!confirmed) return;
     setBusy(true, "reset");
     showError("");
@@ -589,8 +595,14 @@
       bind();
       return boot();
     },
-    logout() {
-      if (!root.confirm("退出后需要重新输入本机密码，当前未保存的输入会丢失。")) return;
+    async logout() {
+      const confirmed = await WB.confirm({
+        title: "退出登录？",
+        message: "退出后需要重新输入本机密码，当前未保存的输入会丢失。",
+        confirmText: "退出登录",
+        tone: "primary",
+      });
+      if (!confirmed) return;
       WB.Auth.clearSession();
       root.location.reload();
     },

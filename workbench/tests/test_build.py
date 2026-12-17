@@ -96,6 +96,7 @@ def test_docx_export_embedded(html):
     assert "WB.buildDocx" in html
     assert "application/vnd.openxmlformats-officedocument.wordprocessingml.document" in html
     assert "导出 .docx" in html
+    assert "导出审查报告" in html
 
 
 def test_documents_embedded(html):
@@ -224,6 +225,17 @@ def test_sidebar_account_embedded(html):
     assert "合同不出本机" not in html
 
 
+def test_confirm_dialog_embedded(html):
+    assert "WB.confirm" in html
+    assert "showModal" in html
+    assert "confirm-dialog" in html
+    assert "alertdialog" in html
+    for name in ("app.js", "login.js"):
+        source = (ROOT / "src" / name).read_text(encoding="utf-8")
+        assert "window.confirm" not in source
+        assert "root.confirm" not in source
+
+
 def test_file_parsers_embedded(html):
     assert 'id="pdfjs-main"' in html
     assert 'id="pdfjs-worker"' in html
@@ -246,6 +258,7 @@ def test_no_missing_scripts():
     for rel in (
         "storage.js",
         "auth.js",
+        "confirm.js",
         "login.js",
         "attachments.js",
         "rule_store.js",

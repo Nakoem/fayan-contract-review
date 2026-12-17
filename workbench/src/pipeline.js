@@ -28,6 +28,85 @@
     return String(s || "").replace(/\s+/g, "").trim();
   }
 
+  // 审查结论只表达“当前文本下未发现明显风险”，不替当事人做“零风险”背书。
+  WB.softenRiskWording = function (value) {
+    let out = String(value == null ? "" : value).trim();
+    if (!out) return "未发现明显风险";
+    out = out.replace(/完全无风险|绝对无风险|无风险/g, (word, offset, src) => {
+      const before = src.slice(Math.max(0, offset - 4), offset);
+      return /(并非|不是|不等于|不代表|不能视为)$/.test(before) ? word : "未发现明显风险";
+    });
+    return out.replace(/未发现明显风险未发现明显风险/g, "未发现明显风险");
+  };
+
+  // 导出文件名里的“审查视角主体”：按所选视角从合同首部找到对应一方的名称。
+  // 找不到时返回空串，由调用方回退为视角名称。
+  const STANCE_PARTY_ALIASES = {
+    房屋租赁合同: {
+      tenant: ["承租方", "承租人", "乙方"],
+      landlord: ["出租方", "出租人", "甲方"],
+    },
+    劳动合同: {
+      employee: ["乙方（劳动者）", "劳动者", "员工", "乙方"],
+      employer: ["甲方（用人单位）", "用人单位", "甲方"],
+    },
+    买卖合同: {
+      buyer: ["买方", "买受人", "乙方"],
+      seller: ["卖方", "出卖人", "甲方"],
+    },
+    服务合同: {
+      client: ["委托方", "客户", "甲方"],
+      provider: ["服务方", "乙方"],
+    },
+    合作协议: {
+      partyA: ["甲方"],
+      partyB: ["乙方"],
+    },
+    借款合同: {
+      borrower: ["借款方", "借款人", "乙方"],
+      lender: ["出借方", "出借人", "甲方"],
+    },
+    通用: {
+      partyA: ["甲方"],
+      partyB: ["乙方"],
+    },
+  };
+
+  function cleanPartyValue(value) {
+    let s = String(value || "").trim();
+    s = s.replace(/[（(]\s*(?:以下简称|下称|以下称)[^）)]*[）)]/g, "").trim();
+    s = s.split(/[：:]/)[0].trim();
+    s = s.replace(/[，,；;].*$/, "").trim();
+    return s.slice(0, 40);
+  }
+
+  WB.stancePartyName = function (contractText, contractType, stance) {
+    if (!stance || stance === "neutral") return "";
+    const table = STANCE_PARTY_ALIASES[contractType] || STANCE_PARTY_ALIASES["通用"];
+    const aliases = (table && table[stance]) || [];
+    if (!aliases.length) return "";
+
+    const skipLabel = /(统一社会信用代码|身份证|住所|住址|户籍|现居住|法定代表人|负责人|联系人|联系电话|电话|电子邮箱|邮箱|开户|账号|户名|税号|地址|盖章|签字|签章|日期)/;
+    const roleLabel = /(甲方|乙方|丙方|出租方|承租方|出租人|承租人|卖方|买方|出卖人|买受人|委托方|服务方|用人单位|劳动者|员工|出借方|借款方|借款人|出借人|保证人|担保人|合作方)/;
+    const parties = [];
+    String(contractText || "").split(/\r?\n/).forEach((line) => {
+      const m = line.match(/^\s*([^：:\n]{1,30})[：:]\s*(.+?)\s*$/);
+      if (!m) return;
+      const label = m[1].trim().replace(/\s+/g, "").replace(/\(/g, "（").replace(/\)/g, "）");
+      if (skipLabel.test(label) || !roleLabel.test(label)) return;
+      const value = cleanPartyValue(m[2]);
+      if (!value || value.length < 2 || /^\d/.test(value)) return;
+      parties.push({ label, value });
+    });
+
+    for (let i = 0; i < aliases.length; i++) {
+      const alias = aliases[i];
+      const hit = parties.filter((p) => p.label.indexOf(alias) >= 0)[0];
+      if (hit) return hit.value;
+    }
+    return "";
+  };
+
   WB.deriveLevel = function (f) {
     const dims = [f.fairness, f.clarity, f.exposure];
     if (dims.some((d) => d >= 4)) return "高";
@@ -351,7 +430,7 @@
         return {
           clause_index: resolveClauseIndex(clauseText, c.clause_index),
           clause_text: clauseText,
-          reason: String(c.reason || "未发现明显风险").trim(),
+          reason: WB.softenRiskWording(c.reason || "未发现明显风险"),
         };
       })
       .filter((c) => {
@@ -362,10 +441,119 @@
         return true;
       });
 
+    // 确定性放行复核：模型把带有明确缺口的条款误放进 lowRiskClauses 时，
+    // 按规则补成 finding（低风险 finding 仍留在低风险档，但保留具体提示）。
+    const allClauseText = (clauses || []).map((c) => String(c.text || "")).join("\n");
+    const hasEmail = /[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/.test(allClauseText)
+      || /【邮箱\d+_[a-z0-9]+】/.test(allClauseText);
+    const guarded = {};
+
+    function addGuardFinding(item, ruleId, scores, riskReason, suggestion) {
+      const rule = rulesById[ruleId];
+      if (!rule) return false;
+      const itemKey = item.clause_index ? "i" + item.clause_index : "t" + normText(item.clause_text);
+      if (guarded[itemKey]) return false;
+      if (item.clause_index && findingIndexes[item.clause_index]) return false;
+      const f = {
+        rule_id: ruleId,
+        rule_name: rule.name || ruleId,
+        clause_index: item.clause_index,
+        clause_text: item.clause_text,
+        fairness: scores[0],
+        clarity: scores[1],
+        exposure: scores[2],
+        risk_reason: riskReason,
+        basis: rule.basis,
+        suggestion: suggestion || rule.advice || "",
+      };
+      f.level = WB.deriveLevel(f);
+      cleaned.push(f);
+      if (item.clause_index) findingIndexes[item.clause_index] = 1;
+      guarded[itemKey] = 1;
+      return true;
+    }
+
+    low.forEach((item) => {
+      const t = normText(item.clause_text);
+      let converted = false;
+
+      // 1) 按现状交付：交付清单/照片或重大瑕疵责任没写清，按低风险 finding 提示
+      if (/(按现状|现状交付|现状交接)/.test(t)
+        && !/(隐蔽工程|主体结构|照片|影像|交付清单|验收清单|交接清单|交付确认书|双方签字确认)/.test(t)) {
+        converted = addGuardFinding(
+          item, "r_lease_as_is", [2, 2, 2],
+          "按现状交付属常见安排，但条款未说明以交付清单、照片或双方确认书固定房屋现状，也未排除主体结构、隐蔽工程及出租人明知未披露重大瑕疵的责任，存在交接争议风险。",
+          "建议以附件交付清单及照片固定房屋现状，并写明主体结构、隐蔽工程及出租人明知未披露的重大瑕疵不因现状交付而免责。"
+        ) || converted;
+      }
+
+      // 2) 优先承租权：不分归责事由“未签约即视为放弃”，按中风险提示
+      if (/优先承租/.test(t)
+        && /(视为|即视为|自动).{0,8}放弃|放弃.{0,8}优先承租/.test(t)
+        && /(签订新合同|签订新约|签约|续签)/.test(t)
+        && !/(不放弃|不得放弃|未放弃|不视为放弃|不得视为放弃)/.test(t)
+        && !/(因乙方|因承租方|因承租人|非因甲方|不可归责于)/.test(t)) {
+        converted = addGuardFinding(
+          item, "r_lease_renewal", [3, 2, 3],
+          "条款约定未在期满前签订新合同即视为放弃优先承租权，未区分是否因出租方拖延或不可归责于承租方的原因，可能不当限制承租人的法定优先承租权。",
+          "建议改为：仅因承租方原因未在期限内提出申请或拒绝同等条件的，视为放弃优先承租权；非因承租方原因未完成签约的，不视为放弃。"
+        ) || converted;
+      }
+
+      // 3) 不可抗力：过错火灾/减免顺延后果/通知证明缺项按中风险；
+      //    仅未复述法定定义时只作低风险提示，避免把依赖法律默认规则的常见写法报重。
+      if (/不可抗力/.test(t)) {
+        const definitionCount = ["不能预见", "不能避免", "不能克服"].filter((k) => t.indexOf(k) >= 0).length;
+        const fireWithoutFault = /火灾/.test(t)
+          && !/(过错|故意|重大过失).{0,12}火灾|火灾.{0,12}(过错|故意|重大过失)/.test(t);
+        const missingConsequence = !/(减免|顺延|部分或者全部免除|部分或全部免除|免除责任|不承担违约责任)/.test(t);
+        const missingNotice = !(/通知/.test(t) && /证明/.test(t));
+        const severe = fireWithoutFault || missingConsequence || missingNotice;
+        if (severe || definitionCount < 3) {
+          const gaps = [];
+          if (definitionCount < 3) gaps.push("未明确“不能预见、不能避免且不能克服”的不可抗力定义");
+          if (fireWithoutFault) gaps.push("将火灾一概列为不可抗力，未排除因一方过错引发的情形");
+          if (missingConsequence) gaps.push("未约定租金减免、履行顺延或部分/全部免责等后果");
+          if (missingNotice) gaps.push("未约定及时通知并提供证明的义务");
+          converted = addGuardFinding(
+            item, "r_common_force_majeure", severe ? [2, 3, 3] : [2, 2, 2],
+            "不可抗力条款存在缺口：" + gaps.join("；") + "。",
+            "建议明确不可抗力定义，排除因一方过错引发的事件，并约定通知证明期限、履行顺延或租金减免，以及长期不能实现合同目的时的解除权。"
+          ) || converted;
+        }
+      }
+
+      // 4) 送达：条款提到电子邮箱但合同全文没有邮箱，按中风险提示
+      if (/(送达地址|送达条款)/.test(t) && /(电子邮箱|邮箱|电子邮件)/.test(t) && !hasEmail) {
+        converted = addGuardFinding(
+          item, "r_common_notice", [2, 3, 3],
+          "条款约定电子邮箱为送达地址，但合同全文未载明双方电子邮箱，电子送达缺少明确地址；同时应确认送达条款是否适用于诉讼/仲裁阶段。",
+          "建议在合同首部或送达条款中列明双方电子邮箱，并明确送达地址适用于合同履行及诉讼/仲裁阶段，变更联系方式应书面通知。"
+        ) || converted;
+      }
+
+      // 5) 明确放弃优先购买权：即使属商业取舍，也要在报告中留下提示
+      if (/放弃.{0,16}优先购买权/.test(t)
+        && !/(不放弃|不得放弃|未放弃|不视为放弃|不得视为放弃|是否放弃)/.test(t)) {
+        converted = addGuardFinding(
+          item, "r_lease_priority_purchase", [2, 2, 2],
+          "条款明确放弃优先购买权，属于对承租方权利的预先处分，应确认承租方已知悉该商业取舍及其后果。",
+          "建议向承租方提示放弃优先购买权的后果；如仍需保留权利，可改为出租人出售前通知、承租人在同等条件下优先购买。"
+        ) || converted;
+      }
+
+      if (converted) {
+        guarded[item.clause_index ? "i" + item.clause_index : "t" + normText(item.clause_text)] = 1;
+      }
+    });
+    const finalLow = low.filter((item) =>
+      !guarded[item.clause_index ? "i" + item.clause_index : "t" + normText(item.clause_text)]
+    );
+
     // 覆盖率：每条提取条款必须有归属（用纠正后的索引）
     const covered = {};
     cleaned.forEach((f) => { if (f.clause_index) covered[f.clause_index] = 1; });
-    low.forEach((c) => { if (c.clause_index) covered[c.clause_index] = 1; });
+    finalLow.forEach((c) => { if (c.clause_index) covered[c.clause_index] = 1; });
 
     const missing = (clauses || []).filter((c) => !covered[c.index]);
     if (missing.length) {
@@ -376,19 +564,46 @@
       });
     }
 
-    return { findings: cleaned, lowRiskClauses: low, missing, issues };
+    return { findings: cleaned, lowRiskClauses: finalLow, missing, issues };
   };
 
   // ───────────────────────── 报告渲染 ─────────────────────────
+
+  // 同一第 X 条内同一主题的多个 finding（例如 9.1/9.2 不可抗力、10.1/10.2 送达）
+  // 在报告里合并成一张卡片，避免同一主题重复占多条；不同条款或不同主题不合并。
+  const MERGE_FAMILIES = {
+    "force-majeure": "不可抗力条款不完整",
+    notice: "通知与送达约定不完整",
+  };
+
+  function mergeFamily(f) {
+    const name = String((f && (f.rule_name || f.rule_id)) || "");
+    if (/不可抗力/.test(name)) return "force-majeure";
+    if (/通知|送达/.test(name)) return "notice";
+    return "";
+  }
+
+  function groupNames(group) {
+    if (group.family && MERGE_FAMILIES[group.family]) return [MERGE_FAMILIES[group.family]];
+    const names = [];
+    (group.findings || []).forEach((f) => {
+      const n = f.rule_name || f.rule_id;
+      if (names.indexOf(n) < 0) names.push(n);
+    });
+    return names;
+  }
 
   function groupByClause(findings) {
     const map = {};
     findings.forEach((f, i) => {
       const isMissing = Number(f.clause_index) === 0 || String(f.clause_text || "").trim() === "（合同未约定）";
+      const family = isMissing ? "" : mergeFamily(f);
       const key = isMissing
         ? "rule:" + f.rule_id + "|" + normText(f.clause_text)
-        : (normText(f.clause_text) || f.rule_id);
-      if (!map[key]) map[key] = { key, findings: [], level: "低", maxScore: 0, firstIndex: i };
+        : (family && Number(f.clause_index) > 0
+            ? "clause:" + f.clause_index + "|family:" + family
+            : (normText(f.clause_text) || f.rule_id));
+      if (!map[key]) map[key] = { key, family, findings: [], level: "低", maxScore: 0, firstIndex: i };
       const g = map[key];
       g.findings.push(f);
       if (LEVEL_RANK[f.level] > LEVEL_RANK[g.level]) g.level = f.level;
@@ -450,11 +665,7 @@
   function findingCardHTML(g, reportIndex, clauses) {
     const levelCls = g.level === "高" ? "high" : g.level === "中" ? "mid" : "low";
     const markCls = g.level === "高" ? "mark-square" : g.level === "中" ? "mark-diamond" : "mark-ring";
-    const names = [];
-    g.findings.forEach((f) => {
-      const n = f.rule_name || f.rule_id;
-      if (names.indexOf(n) < 0) names.push(n);
-    });
+    const names = groupNames(g);
     const rows = g.findings.map((f) => {
       const missing = isMissingClause(f);
       const sourceLabel = missing ? "缺失条款" : "原文";
@@ -487,15 +698,32 @@
     </section>`;
   }
 
+  const LOW_RISK_NOTE = "低风险表示在当前文本下未发现明显问题，不等于零风险；签约前仍建议核验主体授权、合同原件与交付状态。";
+
+  function lowItems(lowGroups, lowRiskClauses) {
+    const fromLlm = (lowRiskClauses || []).map((l) => ({
+      clause_text: l.clause_text,
+      reason: WB.softenRiskWording(l.reason || "未发现明显风险"),
+    }));
+    const fromFindings = (lowGroups || []).map((g) => {
+      const f = g.findings[0] || {};
+      const reason = String(f.risk_reason || "").trim();
+      const suggestion = String(f.suggestion || "").trim();
+      const detail = [reason, suggestion ? "建议：" + suggestion : ""].filter(Boolean).join(" ");
+      return {
+        clause_text: f.clause_text,
+        reason: WB.softenRiskWording(detail || "综合评分偏低，可接受"),
+      };
+    });
+    return fromLlm.concat(fromFindings);
+  }
+
   WB.renderReport = function ({ contractType, stanceLabel, clauses, findings, lowRiskClauses, summary, dateText }) {
     const groups = groupByClause(findings || []);
     const high = groups.filter((g) => g.level === "高");
     const mid = groups.filter((g) => g.level === "中");
     const lowGroups = groups.filter((g) => g.level === "低");
-    const lows = (lowRiskClauses || []).concat(lowGroups.map((g) => ({
-      clause_text: g.findings[0].clause_text,
-      reason: "综合评分偏低，可接受",
-    })));
+    const lows = lowItems(lowGroups, lowRiskClauses);
 
     const counts = { high: high.length, mid: mid.length, low: lows.length };
     const score = WB.computeScore(counts);
@@ -512,7 +740,7 @@
     const highHTML = high.map((g, i) => findingCardHTML(g, i, clauses)).join("");
     const midHTML = mid.map((g, i) => findingCardHTML(g, high.length + i, clauses)).join("");
     const lowHTML = lows.length
-      ? `<ol class="low-list">${lows.map((l) => `<li><span class="clause-quote">${WB.escapeHtml(l.clause_text)}</span><span class="low-reason">${WB.escapeHtml(l.reason)}</span></li>`).join("")}</ol>`
+      ? `<p class="low-note">${WB.escapeHtml(LOW_RISK_NOTE)}</p><ol class="low-list">${lows.map((l) => `<li><span class="clause-quote">${WB.escapeHtml(l.clause_text)}</span><span class="low-reason">${WB.escapeHtml(l.reason)}</span></li>`).join("")}</ol>`
       : "";
 
     const priority = `<ul class="priority-list">
@@ -587,11 +815,7 @@
 
   function wordFindingHTML(group, clauses) {
     const levelCls = group.level === "高" ? "high" : group.level === "中" ? "mid" : "low";
-    const names = [];
-    group.findings.forEach((f) => {
-      const name = f.rule_name || f.rule_id;
-      if (names.indexOf(name) < 0) names.push(name);
-    });
+    const names = groupNames(group);
 
     const rows = group.findings.map((f, rowIndex) => {
       const missing = isMissingClause(f);
@@ -622,7 +846,8 @@
 
   function wordLowHTML(lows) {
     if (!lows.length) return '<p class="empty">（无）</p>';
-    return `<table class="low-table" cellspacing="0" cellpadding="0">
+    return `<p class="low-note">${wordText(LOW_RISK_NOTE)}</p>
+    <table class="low-table" cellspacing="0" cellpadding="0">
       <tr><th class="low-clause">条款</th><th>说明</th></tr>
       ${lows.map((l) => `<tr><td class="low-clause">${wordText(l.clause_text)}</td><td>${wordText(l.reason)}</td></tr>`).join("")}
     </table>`;
@@ -642,10 +867,7 @@
     const high = groups.filter((g) => g.level === "高");
     const mid = groups.filter((g) => g.level === "中");
     const lowGroups = groups.filter((g) => g.level === "低");
-    const lows = (data.lowRiskClauses || []).concat(lowGroups.map((g) => ({
-      clause_text: g.findings[0].clause_text,
-      reason: "综合评分偏低，可接受",
-    })));
+    const lows = lowItems(lowGroups, data.lowRiskClauses);
     const counts = {
       high: high.length,
       mid: mid.length,
@@ -708,6 +930,7 @@
       .ref-title { font-weight:bold; color:#333; }
       .ref { margin:2pt 0 0; }
       .low-table { width:100%; table-layout:fixed; border-collapse:collapse; margin:0 0 10pt; mso-table-lspace:0pt; mso-table-rspace:0pt; }
+      .low-note { font-size:9pt; color:#666; margin:0 0 6pt; }
       .low-table th { background:#f5f3ee; border:1pt solid #e0dcd2; padding:5pt 6pt; font-size:9.5pt; text-align:left; }
       .low-table td { border:1pt solid #e0dcd2; padding:5pt 6pt; vertical-align:top; font-size:9.5pt; }
       .low-clause { width:42%; color:#333; }
@@ -738,19 +961,25 @@
   // ───────────────────────── JSON 调用（解析失败自动换模式重试） ─────────────────────────
 
   async function callJSON(llmOpts, messages, maxTokens, label, validate) {
+    let budget = maxTokens;
     let lastText = "";
     let lastErr = null;
     for (let attempt = 0; attempt < 2; attempt++) {
       const res = await WB.callLLM(Object.assign({}, llmOpts, {
         messages,
-        maxTokens,
+        maxTokens: budget,
         jsonMode: attempt === 0,
       }));
       lastText = res.content || "";
       const json = WB.parseJSON(lastText);
       if (json && (!validate || validate(json))) return json;
+      const truncated = res.finishReason === "length";
+      if (truncated) {
+        const next = Math.min(8000, Math.max(budget + 2000, Math.round(budget * 1.5)));
+        if (next > budget) budget = next;
+      }
       lastErr = new Error(
-        (label || "模型") + "返回的 JSON 无法解析" +
+        (label || "模型") + (truncated ? "返回内容达到长度上限，JSON 被截断" : "返回的 JSON 无法解析") +
         (lastText ? "：" + lastText.slice(0, 180).replace(/\s+/g, " ") : "（空内容）")
       );
     }
@@ -902,17 +1131,24 @@
         rules: rulesSnapshot,
       });
     }
-    // 兜底：重评后仍未覆盖的条款，按低风险补入，保证每条都有归属
+    // 兜底：重评后仍未覆盖的条款，暂按低风险补入，保证每条都有归属
     if (check.missing && check.missing.length) {
       check.lowRiskClauses = check.lowRiskClauses.concat(
         check.missing.map((c) => ({
           clause_index: c.index,
           clause_text: c.text,
-          reason: "未单独评估，按无风险处理",
+          reason: "未单独评估，暂按低风险列示，建议人工复核",
         }))
       );
       check.missing = [];
       check.issues = check.issues.filter((i) => i.type !== "coverage");
+      // 补入后再跑一遍放行复核，让兜底条款也能命中确定性提示规则。
+      check = WB.localChecks({
+        clauses,
+        findings: check.findings,
+        lowRiskClauses: check.lowRiskClauses,
+        rules: rulesSnapshot,
+      });
     }
 
     timings.review = Date.now() - t4;
@@ -988,7 +1224,7 @@
     const json = await callJSON(
       llmOpts,
       WB.buildEvalMessages({ contractType, stanceLabel, clauses, matchedRules, regSnippets, issues }),
-      4000,
+      6000,
       "第 3 步「评估」",
       (j) => Array.isArray(j.findings)
     );

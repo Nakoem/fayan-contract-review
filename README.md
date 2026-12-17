@@ -8,7 +8,7 @@
 [![Vanilla JS](https://img.shields.io/badge/frontend-vanilla%20JS-4E7A4E)](workbench/src/app.js)
 [![WebCrypto](https://img.shields.io/badge/auth-WebCrypto%20PBKDF2-5F7F55)](workbench/src/auth.js)
 [![IndexedDB](https://img.shields.io/badge/storage-IndexedDB-214C40)](workbench/src/storage.js)
-[![Tests](https://img.shields.io/badge/tests-66%20pytest%20%2B%20165%20UI-9DB58A)](#测试)
+[![Tests](https://img.shields.io/badge/tests-71%20pytest%20%2B%20168%20UI-9DB58A)](#测试)
 [![License](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 
 ![合同工作台首页](workbench/docs/screenshots/03-workbench.png)
@@ -30,7 +30,7 @@
 - 支持房屋租赁、劳动、买卖、服务、合作协议、借款六类合同，以及自定义合同
 - 支持按合同角色切换审查视角：承租人 / 出租人、劳动者 / 用人单位等
 - 五步审查：抽取条款 → 匹配法条 → 逐条评估 → 质量复核 → 生成报告
-- 111 条内置审查规则，覆盖高频高风险条款；规则可修改、停用、扩展，改完立即参与下一次审查
+- 113 条内置审查规则，覆盖高频高风险条款；规则可修改、停用、扩展，改完立即参与下一次审查
 - 本地知识库包含法规、判例、地方政策、税务口径和新规动态，先本地检索再交给模型判断
 - 输出五段式报告：总体概览、高风险详解、中风险详解、修改优先级、签约建议
 - 支持高 / 中 / 低风险清单、原文定位光束、综合评分、审查轨迹、人工复核状态
@@ -139,10 +139,10 @@ workbench/dist/index.html
 # 生成单文件 dist/index.html（内联 CSS / JS / PDF.js / Mammoth）
 python workbench/build.py
 
-# 66 个 pytest 逻辑 / 构建测试
+# 71 个 pytest 逻辑 / 构建测试
 python -m pytest workbench/tests -q
 
-# 165 项真 Chrome UI 冒烟（含登录、新建工作区、审查、台账、文书、AI 审批）
+# 168 项真 Chrome UI 冒烟（含登录、新建工作区、自定义确认框、审查、台账、文书、AI 审批）
 node workbench/scripts/ui_smoke.mjs
 ```
 
@@ -201,7 +201,7 @@ workbench/
 │  ├─ templates.js         # 合同范本
 │  ├─ compare.js           # 版本对比
 │  ├─ rule_store.js / rule_pack.js
-│  └─ data/                # 111 条规则（rules.js）+ 法规库 + 示例合同
+│  └─ data/                # 113 条规则（rules.js）+ 法规库 + 示例合同
 ├─ docs/
 │  ├─ SCREENSHOTS.md       # 15 张界面截图与功能导览
 │  └─ screenshots/

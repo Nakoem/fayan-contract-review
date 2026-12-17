@@ -859,7 +859,13 @@
       toast("内置规则不能删除，可以停用");
       return;
     }
-    if (!window.confirm(`删除自定义规则「${rule.name}」？`)) return;
+    const confirmed = await WB.confirm({
+      title: "删除自定义规则？",
+      message: `「${rule.name}」删除后无法恢复。`,
+      confirmText: "删除",
+      tone: "danger",
+    });
+    if (!confirmed) return;
     const res = await WB.RuleStore.removeCustom(id);
     if (!res.ok) {
       ruleErrorToast(res);
@@ -899,7 +905,13 @@
       return;
     }
     const summary = `覆盖 ${Object.keys(pack.overrides).length} 条 · 自定义 ${pack.custom.length} 条`;
-    if (!window.confirm(`导入规则包「${pack.name}」（${summary}）会合并到本机规则，同名内置规则会被覆盖。继续？`)) {
+    const confirmed = await WB.confirm({
+      title: "导入规则包并合并到本机规则？",
+      message: `「${pack.name}」（${summary}）会合并到本机规则，同名内置规则会被覆盖。`,
+      confirmText: "继续导入",
+      tone: "primary",
+    });
+    if (!confirmed) {
       if (input) input.value = "";
       return;
     }
@@ -932,7 +944,13 @@
       toast("内置规则没有被修改过");
       return;
     }
-    if (!window.confirm(`恢复 ${count} 条内置规则的默认内容？停用状态也会一并恢复。`)) return;
+    const confirmed = await WB.confirm({
+      title: "恢复内置规则默认内容？",
+      message: `将恢复 ${count} 条被修改或停用的内置规则，停用状态也会一并恢复。`,
+      confirmText: "恢复默认",
+      tone: "primary",
+    });
+    if (!confirmed) return;
     const res = await WB.RuleStore.resetBuiltin();
     if (!res.ok) {
       ruleErrorToast(res);
@@ -1501,6 +1519,7 @@
 
     document.addEventListener("keydown", (e) => {
       if (e.key !== "Escape") return;
+      if (document.querySelector("#wb-confirm[open]")) return;
       if (ui.ruleDrawer && !ui.ruleDrawer.classList.contains("hidden")) {
         closeRuleForm();
         return;
@@ -1762,7 +1781,7 @@
     const c = review && review.result && review.result.counts;
     const [h, m, l] = [Number(c && c.high) || 0, Number(c && c.mid) || 0, Number(c && c.low) || 0];
     if (!c) return { level: "none", text: "未审查" };
-    if (!h && !m && !l) return { level: "none", text: "无风险" };
+    if (!h && !m && !l) return { level: "none", text: "未见明显风险" };
     return {
       level: h > 0 ? "high" : m > 0 ? "mid" : "low",
       text: [h ? `高 ${h}` : "", m ? `中 ${m}` : "", l ? `低 ${l}` : ""].filter(Boolean).join(" · "),
@@ -1878,7 +1897,7 @@
           .join(" · ");
         const risk = h || m || l
           ? [h ? `高 ${h}` : "", m ? `中 ${m}` : "", l ? `低 ${l}` : ""].filter(Boolean).join(" · ")
-          : "无风险";
+          : "未见明显风险";
         return `<article class="history-item ${level}" data-open-review="${esc(item.id)}" title="${esc(historyPreview(item.contractText))}">
           <div class="history-item-main">
             <div class="history-item-top">
@@ -1954,7 +1973,13 @@
   async function deleteHistory(id) {
     const item = (state.history || []).find((r) => r.id === id);
     if (!item) return;
-    if (!window.confirm(`删除「${maskedHistoryTitle(item)}」？`)) return;
+    const confirmed = await WB.confirm({
+      title: "删除这条审查记录？",
+      message: `「${maskedHistoryTitle(item)}」删除后无法恢复。`,
+      confirmText: "删除",
+      tone: "danger",
+    });
+    if (!confirmed) return;
     const ok = await WB.deleteReview(id);
     if (!ok) {
       toast("删除失败，请重试", "error");
@@ -1971,7 +1996,13 @@
       toast("还没有审查记录");
       return;
     }
-    if (!window.confirm("清空全部审查历史？此操作无法撤销。")) return;
+    const confirmed = await WB.confirm({
+      title: "清空全部审查历史？",
+      message: `当前 ${(state.history || []).length} 条审查记录会全部删除，且无法撤销。`,
+      confirmText: "清空历史",
+      tone: "danger",
+    });
+    if (!confirmed) return;
     const ok = await WB.clearReviews();
     if (!ok) {
       toast("清空失败，请重试", "error");
@@ -2317,7 +2348,13 @@
   async function deleteLedger(id) {
     const item = (state.ledger || []).find((e) => e.id === id);
     if (!item) return;
-    if (!window.confirm(`从台账删除「${maskedHistoryTitle(item)}」？`)) return;
+    const confirmed = await WB.confirm({
+      title: "从台账删除这份合同？",
+      message: `「${maskedHistoryTitle(item)}」删除后无法恢复，已上传的材料也会一并清理。`,
+      confirmText: "删除",
+      tone: "danger",
+    });
+    if (!confirmed) return;
     const ok = await WB.deleteLedgerEntry(id);
     if (!ok) {
       toast("删除失败，请重试", "error");
@@ -2428,7 +2465,7 @@
   }
 
   function partyBadge(group) {
-    if (group.level === "none") return group.reviewed ? "无风险" : "未审查";
+    if (group.level === "none") return group.reviewed ? "未见明显风险" : "未审查";
     const n = group.counts[group.level];
     const label = group.level === "high" ? "高" : group.level === "mid" ? "中" : "低";
     return `${label} ${n}`;
@@ -2684,7 +2721,13 @@
   async function deleteAttachment(id) {
     const entryId = state.editingLedgerId;
     if (!entryId) return;
-    if (!window.confirm("删除这个材料？删除后无法恢复。")) return;
+    const confirmed = await WB.confirm({
+      title: "删除这个材料？",
+      message: "删除后无法恢复。",
+      confirmText: "删除",
+      tone: "danger",
+    });
+    if (!confirmed) return;
     try {
       await WB.Attachments.remove(id);
     } catch (e) {
@@ -3046,7 +3089,13 @@
     }
     const record = (state.savedDocs || []).find((item) => item.id === id);
     if (!record) return;
-    if (!window.confirm(`删除保存的草稿「${docDraftLabel(record)}」？`)) return;
+    const confirmed = await WB.confirm({
+      title: "删除保存的草稿？",
+      message: `「${docDraftLabel(record)}」删除后无法恢复，当前正文仍会保留。`,
+      confirmText: "删除",
+      tone: "danger",
+    });
+    if (!confirmed) return;
     try { await WB.deleteDocDraft(id); }
     catch (e) {
       toast("删除失败：本机存储不可用", "error");
@@ -3310,7 +3359,15 @@
       toast("先配置 API Key", "error");
       return;
     }
-    if (ui.docDraft.value.trim() && !window.confirm("重新生成会覆盖当前草稿，继续？")) return;
+    if (ui.docDraft.value.trim()) {
+      const confirmed = await WB.confirm({
+        title: "重新生成会覆盖当前草稿",
+        message: "当前正文会被新的生成结果替换，继续？",
+        confirmText: "继续生成",
+        tone: "primary",
+      });
+      if (!confirmed) return;
+    }
     const meta = WB.docTypeMeta(state.docType);
     const messages = WB.buildDocMessages({
       docType: meta.key,
@@ -3488,26 +3545,42 @@
     );
   }
 
-  function onTemplatePick(e) {
+  async function onTemplatePick(e) {
     const btn = e.target.closest("[data-template]");
     if (!btn || btn.disabled) return;
     const key = btn.dataset.template;
     if (!key || key === state.templateKey) return;
-    if (templateTouched() && !window.confirm("切换范本会清空当前填写内容和正文，继续？")) return;
+    if (templateTouched()) {
+      const confirmed = await WB.confirm({
+        title: "切换范本会清空当前内容",
+        message: "当前填写的内容和正文都会被清空，继续？",
+        confirmText: "切换范本",
+        tone: "primary",
+      });
+      if (!confirmed) return;
+    }
     state.templateKey = key;
     state.templateValues = {};
     state.templateText = "";
     state.templateManual = false;
     renderTemplateList();
     renderTemplateFields();
-    generateTemplateText({ silent: true });
+    await generateTemplateText({ silent: true });
   }
 
-  function generateTemplateText(opts) {
+  async function generateTemplateText(opts) {
     const meta = WB.templateMeta(state.templateKey);
     if (!meta || !meta.available) return;
     const force = !!(opts && opts.force);
-    if (state.templateManual && force && !window.confirm("重新生成会覆盖你手动修改的正文，继续？")) return;
+    if (state.templateManual && force) {
+      const confirmed = await WB.confirm({
+        title: "重新生成会覆盖手写正文",
+        message: "你手动修改过的正文会被重新生成的结果替换，继续？",
+        confirmText: "继续生成",
+        tone: "primary",
+      });
+      if (!confirmed) return;
+    }
     if (state.templateManual && !force) return;
     const text = WB.buildTemplateText(state.templateKey, state.templateValues);
     if (!text) {
@@ -3648,7 +3721,7 @@
     }
   }
 
-  function onCompareSourceChange(side) {
+  async function onCompareSourceChange(side) {
     const isOld = side === "old";
     const select = isOld ? ui.compareOldSource : ui.compareNewSource;
     const textarea = isOld ? ui.compareOldText : ui.compareNewText;
@@ -3694,9 +3767,17 @@
       toast("这条审查记录已不存在", "error");
       return;
     }
-    if (textarea.value.trim() && textarea.value !== payload.text && !window.confirm("带入这份记录会覆盖当前文本，继续？")) {
-      select.value = previous;
-      return;
+    if (textarea.value.trim() && textarea.value !== payload.text) {
+      const confirmed = await WB.confirm({
+        title: "带入这份记录会覆盖当前文本",
+        message: "当前输入框里的内容会被这份记录的合同文本替换，继续？",
+        confirmText: "带入记录",
+        tone: "primary",
+      });
+      if (!confirmed) {
+        select.value = previous;
+        return;
+      }
     }
     textarea.value = payload.text;
     if (isOld) {
@@ -5765,10 +5846,14 @@
       (hasDrafts ? ` · 文书草稿 ${data.documents.length} 条` : " · 旧备份不含文书草稿") +
       (hasReviewStatus ? " · 人工复核状态" : "") +
       (hasApprovalLog ? " · 审批日志" : " · 旧备份不含审批日志");
-    const ok = window.confirm(
-      `导入会覆盖本机的审查历史、合同台账、规则${hasDrafts ? "、文书草稿" : ""}${hasReviewStatus ? "和人工复核状态" : ""}${hasApprovalLog ? "和审批日志" : ""}（${summary}），` +
-      `设置会恢复，API Key 保留。备份不包含材料文件，现有台账的材料会按新台账清理。继续？`
-    );
+    const ok = await WB.confirm({
+      title: "导入备份并覆盖本机数据？",
+      message:
+        `导入会覆盖本机的审查历史、合同台账、规则${hasDrafts ? "、文书草稿" : ""}${hasReviewStatus ? "和人工复核状态" : ""}${hasApprovalLog ? "和审批日志" : ""}（${summary}），` +
+        `设置会恢复，API Key 保留。备份不包含材料文件，现有台账的材料会按新台账清理。`,
+      confirmText: "覆盖并导入",
+      tone: "danger",
+    });
     if (!ok) {
       $("#backup-input").value = "";
       return;
@@ -5845,7 +5930,13 @@
   function exportDoc() {
     if (!state.lastResult) return;
     const blob = WB.buildDocx(state.lastResult);
-    downloadBlob(blob, `合同审查报告-${dateStamp()}.docx`);
+    const stance = state.lastResult.stanceLabel || "中立（双方）";
+    const type = state.lastResult.contractType || "合同";
+    const party = WB.stancePartyName
+      ? WB.stancePartyName(state.lastContractText || "", type, state.lastResult.stance || "")
+      : "";
+    const stem = safeFilename(`${party || stance}-${type}-审查报告`);
+    downloadBlob(blob, `${stem}-${dateStamp()}.docx`);
     toast("报告已导出（.docx）");
   }
 

@@ -1577,3 +1577,347 @@ def test_auth_logic():
     )
     assert out.returncode == 0, out.stderr
     assert "OK" in out.stdout
+
+
+def test_low_risk_guardrails():
+    """低风险不代表无风险：提示词口径、措辞软化与确定性放行复核。"""
+    node = _node()
+    script = "\n".join(
+        [
+            "const assert = require('node:assert');",
+            _require("data/rules.js"),
+            _require("data/knowledge.js"),
+            _require("prompts.js"),
+            _require("pipeline.js"),
+            "const WB = globalThis.WB;",
+            """
+            const evalMsgs = WB.buildEvalMessages({
+              contractType: '房屋租赁合同', stanceLabel: '承租人',
+              clauses: [{ index: 1, text: '押金不退' }],
+              matchedRules: [], regSnippets: []
+            });
+            const system = evalMsgs[0].content;
+            for (const phrase of ['低风险不是无风险', '按现状交付', '优先承租权', '不可抗力', '电子邮箱', '放弃优先购买权', '不得出现“无风险”']) {
+              assert(system.indexOf(phrase) >= 0, '提示词缺失：' + phrase);
+            }
+            const reviewMsgs = WB.buildReviewMessages({
+              contractType: '房屋租赁合同', stanceLabel: '承租人',
+              clauses: [{ index: 1, title: 'x', text: '原文内容' }],
+              findings: [],
+              lowRiskClauses: [{ clause_index: 1, clause_text: '送达条款', reason: '无风险' }]
+            });
+            assert(reviewMsgs[0].content.indexOf('低风险理由与放行准确性') >= 0);
+            assert(reviewMsgs[1].content.indexOf('"reason":"无风险"') >= 0);
+            """,
+            """
+            assert.strictEqual(WB.softenRiskWording('主体明确，无风险。'), '主体明确，未发现明显风险。');
+            assert.strictEqual(WB.softenRiskWording('完全无风险'), '未发现明显风险');
+            assert.strictEqual(WB.softenRiskWording('并非无风险'), '并非无风险');
+            assert.strictEqual(WB.softenRiskWording(''), '未发现明显风险');
+            """,
+            """
+            const clauses = [
+              { index: 1, title: '首部', text: '甲方：成都锦澜商业管理有限公司；乙方：成都星禾互动科技有限公司' },
+              { index: 2, title: '1.2', text: '1.2 租赁房屋建筑面积为386.5平方米，具体位置及平面图见附件一。房屋按现状交付，乙方确认在签约前已实地查看并接受房屋现状。' },
+              { index: 3, title: '2.3', text: '2.3 租赁期满，乙方需继续承租的，应于租赁期满前90日向甲方提出书面申请。在同等条件下，乙方享有优先承租权；双方未在期满前30日签订新合同的，视为乙方放弃优先承租权。' },
+              { index: 4, title: '7.2', text: '7.2 乙方明确放弃对租赁房屋的优先购买权。' },
+              { index: 5, title: '9.1', text: '9.1 因地震、洪水、火灾、战争、政府行为等不可抗力事件致使合同无法继续履行的，遭受不可抗力的一方应及时通知对方并在合理期限内提供证明，双方根据不可抗力对合同履行的影响程度协商变更或解除合同。' },
+              { index: 6, title: '10.1', text: '10.1 本合同载明的地址、联系电话及电子邮箱为双方有效送达地址。一方变更联系方式的，应提前3日书面通知对方，否则按原地址寄送的文书视为送达。' },
+              { index: 7, title: '11.1', text: '11.1 本合同履行过程中发生争议的，任何一方均可向租赁房屋所在地人民法院提起诉讼。' }
+            ];
+            const rules = WB.matchRules('房屋租赁合同', clauses);
+            for (const rid of ['r_lease_as_is', 'r_lease_renewal', 'r_lease_priority_purchase', 'r_common_force_majeure', 'r_common_notice']) {
+              assert(rules.some((r) => r.id === rid), '候选规则缺失：' + rid);
+            }
+            const check = WB.localChecks({
+              clauses, findings: [],
+              lowRiskClauses: clauses.map((c) => ({ clause_index: c.index, clause_text: c.text, reason: '无风险' })),
+              rules
+            });
+            const byRule = {};
+            check.findings.forEach((f) => { byRule[f.rule_id] = f; });
+            assert.strictEqual(byRule.r_lease_as_is.level, '低');
+            assert.strictEqual(byRule.r_lease_priority_purchase.level, '低');
+            assert.strictEqual(byRule.r_lease_renewal.level, '中');
+            assert.strictEqual(byRule.r_common_force_majeure.level, '中');
+            assert.strictEqual(byRule.r_common_notice.level, '中');
+            assert(byRule.r_common_force_majeure.risk_reason.indexOf('火灾') >= 0);
+            assert(byRule.r_common_notice.risk_reason.indexOf('电子邮箱') >= 0);
+            assert(check.lowRiskClauses.some((l) => l.clause_index === 7), '管辖条款应保留在低风险');
+            assert(check.lowRiskClauses.every((l) => l.reason.indexOf('无风险') < 0), '低风险理由不应出现绝对措辞');
+            const report = WB.renderReport({
+              contractType: '房屋租赁合同', stanceLabel: '承租人', clauses,
+              findings: check.findings, lowRiskClauses: check.lowRiskClauses,
+              summary: 's', dateText: '2026-12-17'
+            });
+            assert(report.indexOf('low-note') >= 0);
+            assert(report.indexOf('未发现明显问题') >= 0);
+            assert(report.indexOf('不等于零风险') >= 0);
+            assert(report.indexOf('按现状交付属常见安排') >= 0);
+            """,
+            """
+            // 完整条款、明确交付清单、否定式表述都不应被误伤；已有邮箱（含脱敏占位符）不触发送达提示
+            const goodClauses = [
+              { index: 1, title: '不可抗力', text: '不可抗力指不能预见、不能避免且不能克服的客观情况，因一方过错引起的火灾不属于不可抗力。受影响方应在事件发生后5日内通知并提供证明，受影响部分部分或者全部免除责任，租金相应减免或履行顺延；持续超过60日可解除合同。' },
+              { index: 2, title: '送达', text: '双方确认首部载明的电子邮箱为有效送达地址，适用于合同履行及诉讼阶段；邮箱：【邮箱1_abcd】。' },
+              { index: 3, title: '按现状交付', text: '房屋按现状交付，具体以双方签署的《房屋交付清单》为准；主体结构及隐蔽工程瑕疵由甲方负责。' },
+              { index: 4, title: '优先承租权', text: '乙方不放弃优先承租权；甲方不得以未在期满前30日签订新合同为由视为乙方放弃优先承租权。' },
+              { index: 5, title: '优先购买权', text: '乙方不放弃对租赁房屋的优先购买权。' }
+            ];
+            const goodRules = WB.matchRules('房屋租赁合同', goodClauses);
+            const goodCheck = WB.localChecks({
+              clauses: goodClauses, findings: [],
+              lowRiskClauses: goodClauses.map((c) => ({ clause_index: c.index, clause_text: c.text, reason: '未发现明显风险' })),
+              rules: goodRules
+            });
+            assert.strictEqual(goodCheck.findings.length, 0, '完整条款被误报：' + JSON.stringify(goodCheck.findings));
+            assert.strictEqual(goodCheck.lowRiskClauses.length, 5);
+            """,
+            """
+            // 仅未复述法定定义、但已约定通知证明与免责后果的，只作低风险提示，不升为中风险
+            const fmClauses = [
+              { index: 1, title: '不可抗力', text: '因不可抗力不能履行合同的，应及时通知对方并提供证明，不承担违约责任。' }
+            ];
+            const fmRules = WB.matchRules('房屋租赁合同', fmClauses);
+            const fmCheck = WB.localChecks({
+              clauses: fmClauses, findings: [],
+              lowRiskClauses: [{ clause_index: 1, clause_text: fmClauses[0].text, reason: '未发现明显风险' }],
+              rules: fmRules
+            });
+            assert.strictEqual(fmCheck.findings.length, 1);
+            assert.strictEqual(fmCheck.findings[0].rule_id, 'r_common_force_majeure');
+            assert.strictEqual(fmCheck.findings[0].level, '低');
+            """,
+            "console.log('OK');",
+        ]
+    )
+    out = subprocess.run(
+        [node, "-e", script],
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        cwd=str(ROOT),
+    )
+    assert out.returncode == 0, out.stderr
+    assert "OK" in out.stdout
+
+
+def test_eval_truncation_retry():
+    """评估输出被 max_tokens 截断时：识别 finish_reason=length、自动加大预算重试，并容忍字符串内裸换行。"""
+    node = _node()
+    script = "\n".join(
+        [
+            "const assert = require('node:assert');",
+            _require("data/rules.js"),
+            _require("data/knowledge.js"),
+            _require("prompts.js"),
+            _require("llm.js"),
+            _require("pipeline.js"),
+            "const WB = globalThis.WB;",
+            """
+            const nl = String.fromCharCode(10);
+            const parsed = WB.parseJSON('{"a":"line1' + nl + 'line2"}');
+            assert.strictEqual(parsed.a, 'line1' + nl + 'line2');
+            """,
+            """
+            (async () => {
+              // callLLM 应透传 finish_reason，供 callJSON 判断截断
+              const origFetch = globalThis.fetch;
+              globalThis.fetch = async () => new Response(
+                JSON.stringify({ choices: [{ message: { content: 'x' }, finish_reason: 'length' }] }),
+                { status: 200, headers: { 'Content-Type': 'application/json' } }
+              );
+              try {
+                const res = await WB.callLLM({
+                  baseUrl: 'https://example.com/v1', apiKey: 'k', model: 'm',
+                  messages: [{ role: 'user', content: 'hi' }]
+                });
+                assert.strictEqual(res.finishReason, 'length');
+              } finally {
+                globalThis.fetch = origFetch;
+              }
+
+              const clauseText = '第一条 租金' + nl + '乙方应于每月5日前支付租金人民币5000元，逾期应承担违约责任。';
+              const contractText = clauseText + nl + '乙方逾期支付租金的，每逾期一日按应付未付款项的千分之五支付违约金。';
+              let evalCalls = 0;
+              const evalBudgets = [];
+              WB.callLLM = async (opts) => {
+                const sys = (opts.messages && opts.messages[0] && opts.messages[0].content) || '';
+                if (sys.indexOf('合同条款抽取器') >= 0) {
+                  return { content: JSON.stringify({ clauses: [{ index: 1, title: '第一条 租金', text: clauseText }] }), finishReason: 'stop' };
+                }
+                if (sys.indexOf('资深合同风险分析师') >= 0) {
+                  evalCalls += 1;
+                  evalBudgets.push(opts.maxTokens);
+                  if (evalCalls === 1) {
+                    return { content: '{"findings":[{"rule_id":"r_lease_penalty","clause_index":1,"clause_text":"第一条', finishReason: 'length' };
+                  }
+                  return {
+                    content: JSON.stringify({
+                      findings: [],
+                      lowRiskClauses: [{ clause_index: 1, clause_text: clauseText, reason: '未发现明显风险' }],
+                      summary: '测试'
+                    }),
+                    finishReason: 'stop'
+                  };
+                }
+                if (sys.indexOf('质量审核员') >= 0) {
+                  return { content: JSON.stringify({ passed: true, issues: [] }), finishReason: 'stop' };
+                }
+                throw new Error('unexpected system prompt: ' + sys.slice(0, 30));
+              };
+              const result = await WB.runPipeline({
+                contractText,
+                contractType: '房屋租赁合同',
+                stance: 'tenant',
+                stanceLabel: '承租人',
+                settings: { provider: 'dashscope', baseUrl: 'https://example.com', model: 'm', apiKey: 'k' },
+                masking: false,
+                reviewEnabled: true
+              });
+              assert.strictEqual(result.ok, true);
+              assert.strictEqual(evalCalls, 2, '应在截断后重试一次：' + evalCalls);
+              assert.strictEqual(evalBudgets[0], 6000);
+              assert(evalBudgets[1] > evalBudgets[0], '重试应加大 maxTokens：' + JSON.stringify(evalBudgets));
+              assert.strictEqual(result.findings.length, 0);
+              assert.strictEqual(result.lowRiskClauses.length, 1);
+              console.log('OK');
+            })().catch((e) => { console.error(e); process.exit(1); });
+            """,
+        ]
+    )
+    out = subprocess.run(
+        [node, "-e", script],
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        cwd=str(ROOT),
+    )
+    assert out.returncode == 0, out.stderr
+    assert "OK" in out.stdout
+
+
+def test_duplicate_family_merge():
+    """同一第 X 条、同一主题（不可抗力 / 通知送达）的重复 finding 合并为一张卡片；不同条款不合并。"""
+    node = _node()
+    script = "\n".join(
+        [
+            "const assert = require('node:assert');",
+            _require("data/rules.js"),
+            _require("data/knowledge.js"),
+            _require("prompts.js"),
+            _require("llm.js"),
+            _require("pipeline.js"),
+            "const WB = globalThis.WB;",
+            """
+            const base = { fairness: 2, clarity: 3, exposure: 3, level: '中', basis: '民法典第180条' };
+            const findings = [
+              Object.assign({}, base, {
+                rule_id: 'r_common_force_majeure', rule_name: '不可抗力条款缺失或不完整',
+                clause_index: 9, clause_text: '9.1 因地震、洪水、火灾等不可抗力事件', risk_reason: '火灾未区分过错', suggestion: '明确过错除外'
+              }),
+              Object.assign({}, base, {
+                rule_id: 'r_common_force_majeure', rule_name: '不可抗力条款缺失或不完整',
+                clause_index: 9, clause_text: '9.2 因政府征收、拆迁导致无法使用', risk_reason: '未约定装修残值补偿', suggestion: '约定征收补偿归属'
+              }),
+              Object.assign({}, base, {
+                rule_id: 'r_common_notice', rule_name: '通知送达条款缺失或不完整',
+                clause_index: 10, clause_text: '10.1 合同载明的电子邮箱为有效送达地址', risk_reason: '未列明邮箱', suggestion: '列明邮箱'
+              }),
+              Object.assign({}, base, {
+                rule_id: 'r_common_service_address', rule_name: '诉讼送达地址或电子送达未约定',
+                clause_index: 10, clause_text: '10.2 交邮后第三日视为送达', risk_reason: '拟制送达风险', suggestion: '约定诉讼阶段适用'
+              }),
+              Object.assign({}, base, {
+                rule_id: 'r_common_force_majeure', rule_name: '不可抗力条款缺失或不完整',
+                clause_index: 11, clause_text: '11.1 另一条关于不可抗力的约定', risk_reason: '另一条独立缺口', suggestion: '单独修改'
+              })
+            ];
+            const html = WB.renderReport({
+              contractType: '房屋租赁合同', findings, lowRiskClauses: [],
+              summary: 's', dateText: '2026-12-17'
+            });
+            assert.strictEqual((html.match(/class="finding-card finding-mid"/g) || []).length, 3,
+              '应合并为 3 张卡片：第九条不可抗力、第十条送达、第十一条不可抗力');
+            assert.strictEqual((html.match(/不可抗力条款不完整/g) || []).length, 2,
+              '第九条和第十一条各一张不可抗力卡片');
+            assert(html.indexOf('通知与送达约定不完整') >= 0);
+            assert(html.indexOf('9.1 因地震') >= 0 && html.indexOf('9.2 因政府征收') >= 0,
+              '合并后两条原文都应保留');
+            assert(html.indexOf('10.1 合同载明') >= 0 && html.indexOf('10.2 交邮后') >= 0,
+              '合并后两条原文都应保留');
+            const word = WB.buildDocHtml({
+              contractType: '房屋租赁合同', stanceLabel: '承租人', clauses: [],
+              findings, lowRiskClauses: [], summary: 's', dateText: '2026-12-17'
+            });
+            assert.strictEqual((word.match(/class="finding finding-mid"/g) || []).length, 3,
+              'Word 导出也应按 3 张卡片合并');
+            assert(word.indexOf('通知与送达约定不完整') >= 0);
+            assert(word.indexOf('9.1 因地震') >= 0 && word.indexOf('9.2 因政府征收') >= 0);
+            """,
+            "console.log('OK');",
+        ]
+    )
+    out = subprocess.run(
+        [node, "-e", script],
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        cwd=str(ROOT),
+    )
+    assert out.returncode == 0, out.stderr
+    assert "OK" in out.stdout
+
+
+def test_stance_party_name():
+    """导出文件名主体：按审查视角从 6 类真实感合同首部提取对应的公司/人名，找不到时回退空串。"""
+    node = _node()
+    script = "\n".join(
+        [
+            "const assert = require('node:assert');",
+            "const fs = require('node:fs');",
+            "const path = require('node:path');",
+            _require("prompts.js"),
+            _require("pipeline.js"),
+            "const WB = globalThis.WB;",
+            """
+            const dir = path.join('samples', 'realistic');
+            const cases = [
+              ['01_房屋租赁合同_锦澜中心.txt', '房屋租赁合同', 'tenant', '成都星禾互动科技有限公司'],
+              ['01_房屋租赁合同_锦澜中心.txt', '房屋租赁合同', 'landlord', '成都锦澜商业管理有限公司'],
+              ['02_劳动合同_星禾科技.txt', '劳动合同', 'employee', '林知远'],
+              ['02_劳动合同_星禾科技.txt', '劳动合同', 'employer', '成都星禾互动科技有限公司'],
+              ['03_设备买卖合同_锐衡精密.txt', '买卖合同', 'buyer', '重庆晟远新能源有限公司'],
+              ['03_设备买卖合同_锐衡精密.txt', '买卖合同', 'seller', '苏州锐衡精密设备有限公司'],
+              ['04_数据平台服务合同_栖川数字.txt', '服务合同', 'client', '成都云岭食品有限公司'],
+              ['04_数据平台服务合同_栖川数字.txt', '服务合同', 'provider', '成都栖川数字科技有限公司'],
+              ['05_联合运营合作协议_山野里.txt', '合作协议', 'partyA', '成都星禾互动科技有限公司'],
+              ['05_联合运营合作协议_山野里.txt', '合作协议', 'partyB', '重庆山野里文化传播有限公司'],
+              ['06_借款合同_森屿餐饮.txt', '借款合同', 'lender', '周明远'],
+              ['06_借款合同_森屿餐饮.txt', '借款合同', 'borrower', '成都森屿餐饮管理有限公司']
+            ];
+            for (const [file, type, stance, expected] of cases) {
+              const text = fs.readFileSync(path.join(dir, file), 'utf8');
+              assert.strictEqual(WB.stancePartyName(text, type, stance), expected, file + ' / ' + stance);
+            }
+            // 中立视角、空文本、找不到主体时返回空串，由调用方回退为视角名称
+            assert.strictEqual(WB.stancePartyName('甲方：张三', '房屋租赁合同', 'neutral'), '');
+            assert.strictEqual(WB.stancePartyName('', '房屋租赁合同', 'tenant'), '');
+            assert.strictEqual(WB.stancePartyName('这是一份没有当事人抬头的文本', '房屋租赁合同', 'tenant'), '');
+            // 半角括号和“以下简称”也能处理
+            const variant = ['出租方(甲方)：上海某某科技有限公司（以下简称“甲方”）', '承租方（乙方）：李四（以下简称“乙方”）'].join(String.fromCharCode(10));
+            assert.strictEqual(WB.stancePartyName(variant, '房屋租赁合同', 'tenant'), '李四');
+            assert.strictEqual(WB.stancePartyName(variant, '房屋租赁合同', 'landlord'), '上海某某科技有限公司');
+            """,
+            "console.log('OK');",
+        ]
+    )
+    out = subprocess.run(
+        [node, "-e", script],
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        cwd=str(ROOT),
+    )
+    assert out.returncode == 0, out.stderr
+    assert "OK" in out.stdout

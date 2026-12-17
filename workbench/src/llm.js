@@ -59,11 +59,35 @@
     return null;
   }
 
+  function sanitizeJsonControlChars(input) {
+    let out = "";
+    let inString = false;
+    let escaped = false;
+    for (let i = 0; i < input.length; i++) {
+      const c = input[i];
+      if (inString) {
+        if (escaped) { out += c; escaped = false; continue; }
+        if (c === "\\") { out += c; escaped = true; continue; }
+        if (c === '"') { out += c; inString = false; continue; }
+        if (c === "\n") { out += "\\n"; continue; }
+        if (c === "\r") { out += "\\r"; continue; }
+        if (c === "\t") { out += "\\t"; continue; }
+        if (c.charCodeAt(0) < 0x20) { out += " "; continue; }
+        out += c;
+      } else {
+        if (c === '"') inString = true;
+        out += c;
+      }
+    }
+    return out;
+  }
+
   /* 移植 utils.repair_json 的策略，另加代码围栏清理 + 平衡 JSON 提取 */
   WB.repairJSON = function (text) {
     if (!text || !text.trim()) return null;
     let t = text.trim().replace(/^﻿/, "");
     t = t.replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/, "").trim();
+    t = sanitizeJsonControlChars(t);
 
     const tryParse = (s) => {
       try { JSON.parse(s); return s; } catch (e) { return null; }
@@ -236,7 +260,11 @@
           : "";
       if (!content) throw makeError("format", "服务商返回空内容");
 
-      return { content, usage: (data && data.usage) || null };
+      const finishReason =
+        data && data.choices && data.choices[0] && data.choices[0].finish_reason
+          ? String(data.choices[0].finish_reason)
+          : "";
+      return { content, usage: (data && data.usage) || null, finishReason };
     }
 
     throw lastErr || makeError("unknown", "请求失败");

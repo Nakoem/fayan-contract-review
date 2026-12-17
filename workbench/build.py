@@ -51,6 +51,7 @@ SCRIPT_ORDER = [
     "docx.js",
     "storage.js",
     "auth.js",
+    "confirm.js",
     "login.js",
     "attachments.js",
     "rule_pack.js",
@@ -236,6 +237,18 @@ def check() -> int:
             'id="auth-new"' in html
             and 'id="btn-auth-new"' in html
             and "submitNewWorkspace" in html,
+        ),
+        (
+            "含自定义确认弹窗",
+            "WB.confirm" in html and "showModal" in html and "confirm-dialog" in html,
+        ),
+        (
+            "原生 confirm 已替换",
+            all(
+                "window.confirm" not in (SRC / name).read_text(encoding="utf-8")
+                and "root.confirm" not in (SRC / name).read_text(encoding="utf-8")
+                for name in ("app.js", "login.js")
+            ),
         ),
     ]
     for name, passed in checks:

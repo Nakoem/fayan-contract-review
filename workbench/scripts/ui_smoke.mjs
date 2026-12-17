@@ -181,13 +181,36 @@ async function submitAuth(cdp, formSelector) {
   await cdp.eval(`document.querySelector(${JSON.stringify(formSelector)}).requestSubmit(); true`);
 }
 
+async function answerConfirm(cdp, accept = true) {
+  const opened = await waitFor(
+    cdp,
+    `(() => { const d = document.querySelector("#wb-confirm"); return !!(d && d.open); })()`,
+    4000
+  ).catch(() => false);
+  if (!opened) throw new Error("等待自定义确认弹窗打开超时");
+  const buttonSelector = accept ? "[data-confirm-ok]" : "[data-confirm-cancel]";
+  await cdp.eval(`document.querySelector("#wb-confirm ${buttonSelector}").click(); true`);
+  const closed = await waitFor(
+    cdp,
+    `(() => { const d = document.querySelector("#wb-confirm"); return !d || !d.open; })()`,
+    4000
+  ).catch(() => false);
+  if (!closed) {
+    const diag = await cdp.eval(`(() => {
+      const d = document.querySelector("#wb-confirm");
+      return {
+        open: !!(d && d.open),
+        title: d && d.querySelector(".confirm-title") ? d.querySelector(".confirm-title").textContent : "",
+        message: d && d.querySelector(".confirm-message") ? d.querySelector(".confirm-message").textContent : ""
+      };
+    })()`).catch(() => null);
+    throw new Error("自定义确认弹窗未关闭 " + JSON.stringify(diag));
+  }
+}
+
 async function logout(cdp) {
-  await cdp.eval(`(() => {
-    window.__wbLogoutMarker = true;
-    window.confirm = () => true;
-    document.querySelector("#btn-sidebar-logout").click();
-    return true;
-  })()`).catch(() => {});
+  await cdp.eval(`window.__wbLogoutMarker = true; document.querySelector("#btn-sidebar-logout").click(); true`).catch(() => {});
+  await answerConfirm(cdp, true);
   await waitFor(
     cdp,
     `typeof window.__wbLogoutMarker === "undefined" && document.readyState === "complete" &&
@@ -341,6 +364,119 @@ async function main() {
     ok("页面加载", true, await cdp.eval(`document.title`));
     ok("示例合同 6 份", (await cdp.eval(`document.querySelectorAll(".sample-chip").length`)) === 6);
     ok("合同类型 6 类", (await cdp.eval(`document.querySelectorAll("#contract-type option").length`)) === 6);
+
+    // ── 自定义确认弹窗：原生 dialog + 工作台玻璃样式 ──
+    await cdp.eval(`(() => {
+      window.__wbConfirmResult = "pending";
+      WB.confirm({
+        title: "删除这份审查记录？",
+        message: "「示例合同」删除后无法恢复。",
+        confirmText: "删除",
+        tone: "danger"
+      }).then(function (value) { window.__wbConfirmResult = value; });
+      return true;
+    })()`);
+    await waitFor(cdp, `!!document.querySelector("#wb-confirm[open]")`, 3000);
+    await sleep(250);
+    await shot("ui-confirm.png");
+    const dangerConfirm = await cdp.eval(`(() => {
+      const d = document.querySelector("#wb-confirm");
+      const okBtn = d.querySelector("[data-confirm-ok]");
+      const cancelBtn = d.querySelector("[data-confirm-cancel]");
+      const rect = d.getBoundingClientRect();
+      return {
+        tag: d.tagName,
+        role: d.getAttribute("role"),
+        labelledby: d.getAttribute("aria-labelledby"),
+        describedby: d.getAttribute("aria-describedby"),
+        title: d.querySelector(".confirm-title").textContent,
+        message: d.querySelector(".confirm-message").textContent,
+        okText: okBtn.textContent,
+        cancelText: cancelBtn.textContent,
+        danger: okBtn.classList.contains("confirm-danger"),
+        iconDanger: d.querySelector("[data-confirm-icon]").classList.contains("confirm-icon-danger"),
+        focusedCancel: document.activeElement === cancelBtn,
+        centered: Math.abs((rect.left + rect.right) / 2 - window.innerWidth / 2) < 2
+      };
+    })()`);
+    await cdp.eval(`document.querySelector("#wb-confirm [data-confirm-cancel]").click(); true`);
+    const dangerResult = await waitFor(cdp, `window.__wbConfirmResult === false`, 3000).catch(() => null);
+    ok(
+      "自定义确认框：危险样式与取消",
+      dangerConfirm.tag === "DIALOG" && dangerConfirm.role === "alertdialog" &&
+        dangerConfirm.labelledby === "wb-confirm-title" &&
+        dangerConfirm.describedby === "wb-confirm-message" &&
+        dangerConfirm.title === "删除这份审查记录？" &&
+        dangerConfirm.message === "「示例合同」删除后无法恢复。" &&
+        dangerConfirm.okText === "删除" && dangerConfirm.cancelText === "取消" &&
+        dangerConfirm.danger && dangerConfirm.iconDanger && dangerConfirm.focusedCancel &&
+        dangerConfirm.centered && dangerResult === true &&
+        !(await cdp.eval(`document.querySelector("#wb-confirm").open`)),
+      JSON.stringify(dangerConfirm)
+    );
+
+    await cdp.eval(`(() => {
+      window.__wbConfirmResult = "pending";
+      WB.confirm({
+        title: "导入规则包并合并到本机规则？",
+        message: "导入后会覆盖同名内置规则。",
+        confirmText: "继续导入",
+        tone: "primary"
+      }).then(function (value) { window.__wbConfirmResult = value; });
+      return true;
+    })()`);
+    await waitFor(cdp, `!!document.querySelector("#wb-confirm[open]")`, 3000);
+    const primaryConfirm = await cdp.eval(`(() => {
+      const d = document.querySelector("#wb-confirm");
+      const okBtn = d.querySelector("[data-confirm-ok]");
+      return {
+        primary: okBtn.classList.contains("btn-primary"),
+        danger: okBtn.classList.contains("confirm-danger"),
+        iconPrimary: d.querySelector("[data-confirm-icon]").classList.contains("confirm-icon-primary"),
+        okText: okBtn.textContent,
+        tone: d.dataset.tone
+      };
+    })()`);
+    await cdp.eval(`document.querySelector("#wb-confirm [data-confirm-ok]").click(); true`);
+    const primaryResult = await waitFor(cdp, `window.__wbConfirmResult === true`, 3000).catch(() => null);
+    ok(
+      "自定义确认框：主按钮确认",
+      primaryConfirm.primary && !primaryConfirm.danger && primaryConfirm.iconPrimary &&
+        primaryConfirm.okText === "继续导入" && primaryConfirm.tone === "primary" &&
+        primaryResult === true && !(await cdp.eval(`document.querySelector("#wb-confirm").open`)),
+      JSON.stringify(primaryConfirm)
+    );
+
+    await cdp.eval(`document.querySelector("#btn-settings").click(); true`);
+    await waitFor(cdp, `!document.querySelector("#settings-drawer").classList.contains("hidden")`, 3000);
+    await cdp.eval(`(() => {
+      window.__wbConfirmResult = "pending";
+      WB.confirm({
+        title: "退出登录？",
+        message: "退出后需要重新输入本机密码。",
+        confirmText: "退出登录",
+        tone: "primary"
+      }).then(function (value) { window.__wbConfirmResult = value; });
+      return true;
+    })()`);
+    await waitFor(cdp, `!!document.querySelector("#wb-confirm[open]")`, 3000);
+    await cdp.send("Input.dispatchKeyEvent", {
+      type: "keyDown", key: "Escape", code: "Escape", windowsVirtualKeyCode: 27, nativeVirtualKeyCode: 27,
+    });
+    await cdp.send("Input.dispatchKeyEvent", {
+      type: "keyUp", key: "Escape", code: "Escape", windowsVirtualKeyCode: 27, nativeVirtualKeyCode: 27,
+    });
+    const escResult = await waitFor(cdp, `window.__wbConfirmResult === false`, 3000).catch(() => null);
+    const escState = await cdp.eval(`({
+      dialogOpen: document.querySelector("#wb-confirm").open,
+      settingsOpen: !document.querySelector("#settings-drawer").classList.contains("hidden")
+    })`);
+    await cdp.eval(`document.querySelector("#btn-close-settings").click(); true`);
+    ok(
+      "自定义确认框：Esc 取消且不误关抽屉",
+      escResult === true && !escState.dialogOpen && escState.settingsOpen,
+      JSON.stringify(escState)
+    );
 
     const workspaceLight = await cdp.eval(`(() => {
       const dot = document.querySelector(".workspace-dot");
@@ -622,6 +758,14 @@ async function main() {
     );
     ok("视角进入评估请求", evalRequest.indexOf("审查视角：承租人") >= 0, evalRequest.slice(0, 40).replace(/\s+/g, " "));
     const exportLabel = await cdp.eval(`document.querySelector("#btn-export").textContent`);
+    const exportFilename = await cdp.eval(`(() => {
+      const orig = HTMLAnchorElement.prototype.click;
+      let name = "";
+      HTMLAnchorElement.prototype.click = function () { if (this.download) name = this.download; };
+      try { document.querySelector("#btn-export").click(); } catch (e) { name = "ERR:" + e.message; }
+      finally { HTMLAnchorElement.prototype.click = orig; }
+      return name;
+    })()`);
     const docxCheck = await cdp.eval(`(async () => {
       const b = WB.buildDocx({
         contractType: "房屋租赁合同", stanceLabel: "承租人",
@@ -630,10 +774,11 @@ async function main() {
       return { type: b.type, size: b.size };
     })()`);
     ok(
-      "Word 导出 .docx",
-      exportLabel.indexOf(".docx") >= 0 &&
+      "Word 导出审查报告",
+      exportLabel.trim() === "导出审查报告" &&
+        /^李四-房屋租赁合同-审查报告-\d{8}\.docx$/.test(exportFilename) &&
         docxCheck.type.indexOf("openxmlformats") >= 0 && docxCheck.size > 1000,
-      `${exportLabel.trim()} · ${docxCheck.size}B`
+      `${exportLabel.trim()} · ${exportFilename} · ${docxCheck.size}B`
     );
     await shot("ui-result-list.png");
 
@@ -1830,21 +1975,14 @@ async function main() {
       `${draftOptionsAfterReload} 个选项`
     );
 
-    const draftDelete = await cdp.eval(`(async () => {
-      const original = window.confirm;
-      window.confirm = function () { return true; };
-      try {
-        document.querySelector("#btn-doc-saved-delete").click();
-        await new Promise(function (r) { setTimeout(r, 350); });
-        return {
-          count: (await WB.listDocDrafts()).length,
-          toast: document.querySelector("#toast").textContent,
-          textKept: document.querySelector("#doc-draft").value.length > 0
-        };
-      } finally {
-        window.confirm = original;
-      }
-    })()`);
+    await cdp.eval(`document.querySelector("#btn-doc-saved-delete").click(); true`);
+    await answerConfirm(cdp, true);
+    await waitFor(cdp, `document.querySelector("#toast").textContent.indexOf("草稿已删除") >= 0`, 3000);
+    const draftDelete = await cdp.eval(`(async () => ({
+      count: (await WB.listDocDrafts()).length,
+      toast: document.querySelector("#toast").textContent,
+      textKept: document.querySelector("#doc-draft").value.length > 0
+    }))()`);
     ok(
       "删除已保存草稿",
       draftDelete.count === 0 && draftDelete.toast.indexOf("草稿已删除") >= 0 && draftDelete.textKept,
@@ -1855,11 +1993,8 @@ async function main() {
     const historyAfterReload = await cdp.eval(`document.querySelectorAll("#history-list .history-item").length`);
     ok("历史刷新后仍在", historyAfterReload >= 1, `${historyAfterReload} 条`);
 
-    // 删除：window.confirm 会阻塞渲染进程，需要在 CDP 侧确认
-    const deleteClick = cdp.eval(`document.querySelector("#history-list .history-delete").click(); true`);
-    await sleep(300);
-    await cdp.send("Page.handleJavaScriptDialog", { accept: true });
-    await deleteClick;
+    await cdp.eval(`document.querySelector("#history-list .history-delete").click(); true`);
+    await answerConfirm(cdp, true);
     const deleted = await waitFor(cdp, `document.querySelectorAll("#history-list .history-item").length === 0`, 3000).catch(() => false);
     const remainAfterDelete = await cdp.eval(`WB.listReviews().then((r) => r.length)`);
     ok("删除历史记录", !!deleted && remainAfterDelete === 0, `剩余 ${remainAfterDelete} 条`);
@@ -1875,10 +2010,8 @@ async function main() {
 
     await cdp.eval(`document.querySelector('.nav-item[data-view="ledger"]').click(); true`);
     await sleep(200);
-    const deleteLedgerClick = cdp.eval(`document.querySelector("#ledger-list [data-delete-ledger]").click(); true`);
-    await sleep(300);
-    await cdp.send("Page.handleJavaScriptDialog", { accept: true });
-    await deleteLedgerClick;
+    await cdp.eval(`document.querySelector("#ledger-list [data-delete-ledger]").click(); true`);
+    await answerConfirm(cdp, true);
     const ledgerDeleted = await waitFor(cdp, `(async () => (await WB.listLedger()).length === 0)()`, 3000).catch(() => false);
     const ledgerRowsAfterDelete = await cdp.eval(`document.querySelectorAll("#ledger-list .ledger-row").length`);
     ok("删除台账记录", !!ledgerDeleted && ledgerRowsAfterDelete === 0, `剩余 ${ledgerRowsAfterDelete} 行`);
@@ -1904,7 +2037,8 @@ async function main() {
     await sleep(250);
     const ruleRows = await cdp.eval(`document.querySelectorAll("#rule-list .rule-row").length`);
     const ruleSummary = await cdp.eval(`document.querySelector("#rule-summary").textContent`);
-    ok("审查规则渲染", ruleRows === 111 && ruleSummary.indexOf("内置 111") >= 0, `${ruleRows} 条 · ${ruleSummary}`);
+    const builtinRuleCount = await cdp.eval(`WB.RuleStore.builtinCount`);
+    ok("审查规则渲染", ruleRows === builtinRuleCount && ruleSummary.indexOf(`内置 ${builtinRuleCount}`) >= 0, `${ruleRows} 条 · ${ruleSummary}`);
     const ruleMeta = await cdp.eval(
       `(document.querySelector("#rules-law-meta summary") || {}).textContent || ""`
     );
@@ -1977,10 +2111,8 @@ async function main() {
     })`);
     ok("规则刷新后仍在", persistedRule.enabled === false && persistedRule.advice === "测试修改后的建议话术", JSON.stringify(persistedRule));
 
-    const resetClick = cdp.eval(`document.querySelector("#btn-rule-reset").click(); true`);
-    await sleep(300);
-    await cdp.send("Page.handleJavaScriptDialog", { accept: true });
-    await resetClick;
+    await cdp.eval(`document.querySelector("#btn-rule-reset").click(); true`);
+    await answerConfirm(cdp, true);
     const resetDone = await waitFor(
       cdp,
       `WB.RuleStore.find("r_lease_penalty").enabled === true &&
@@ -2086,10 +2218,8 @@ async function main() {
     ok("自定义规则刷新后仍在", customPersisted === 1, `${customPersisted} 条`);
 
     const customId = await cdp.eval(`WB.RULES.filter(function (r) { return !r.builtin; })[0].id`);
-    const deleteRuleClick = cdp.eval(`document.querySelector('[data-rule-row="' + ${JSON.stringify(customId)} + '"] [data-delete-rule]').click(); true`);
-    await sleep(300);
-    await cdp.send("Page.handleJavaScriptDialog", { accept: true });
-    await deleteRuleClick;
+    await cdp.eval(`document.querySelector('[data-rule-row="' + ${JSON.stringify(customId)} + '"] [data-delete-rule]').click(); true`);
+    await answerConfirm(cdp, true);
     const customDeleted = await waitFor(
       cdp,
       `WB.RULES.filter(function (r) { return !r.builtin; }).length === 0 &&
@@ -2146,9 +2276,8 @@ async function main() {
     const rulePackDoc = await cdp.send("DOM.getDocument", { depth: 1 });
     const rulePackNode = await cdp.send("DOM.querySelector", { nodeId: rulePackDoc.result.root.nodeId, selector: "#rule-pack-input" });
     await cdp.send("DOM.setFileInputFiles", { nodeId: rulePackNode.result.nodeId, files: [RULE_PACK_FILE] });
-    // 导入确认弹窗在 file.text() 之后异步出现，固定延时容易错过；测试里直接放行 confirm。
-    await cdp.eval(`window.__rulePackConfirm = window.confirm; window.confirm = function () { return true; }; true`);
-    await cdp.eval(`document.querySelector("#rule-pack-input").dispatchEvent(new Event("change", { bubbles: true })); true`);
+    // DOM.setFileInputFiles 本身会触发 change；导入确认弹窗在 file.text() 之后出现
+    await answerConfirm(cdp, true);
     const rulePackImported = await waitFor(
       cdp,
       `WB.RuleStore.find("r_lease_penalty").advice === "UI 导入建议" &&
@@ -2174,7 +2303,6 @@ async function main() {
         rulePackState.overrides >= 1 && rulePackState.row && rulePackState.advice === "UI 导入建议",
       JSON.stringify(rulePackState)
     );
-    await cdp.eval(`window.confirm = window.__rulePackConfirm; true`);
 
     const rulePackCleanup = await cdp.eval(`(async () => {
       const custom = WB.RULES.filter(function (r) { return !r.builtin; });
@@ -2451,11 +2579,8 @@ async function main() {
       (await cdp.eval(`document.querySelector("#btn-auth-new").disabled`)) === false
     );
 
-    await cdp.eval(`(() => {
-      window.confirm = () => true;
-      document.querySelector("#btn-auth-new").click();
-      return true;
-    })()`);
+    await cdp.eval(`document.querySelector("#btn-auth-new").click(); true`);
+    await answerConfirm(cdp, true);
     await waitFor(cdp, `!document.querySelector("#auth-code").classList.contains("hidden")`, 20000);
     const thirdCode = (await cdp.eval(`document.querySelector("#auth-recovery-code").textContent.trim()`)) || "";
     ok(
@@ -2515,11 +2640,8 @@ async function main() {
     })`);
     ok("清空必须输入 RESET", resetReady.value === "RESET" && resetReady.enabled, JSON.stringify(resetReady));
 
-    await cdp.eval(`(() => {
-      window.confirm = () => true;
-      document.querySelector("#btn-auth-reset-confirm").click();
-      return true;
-    })()`);
+    await cdp.eval(`document.querySelector("#btn-auth-reset-confirm").click(); true`);
+    await answerConfirm(cdp, true);
     await waitFor(
       cdp,
       `!document.querySelector("#auth-setup").classList.contains("hidden") &&

@@ -170,7 +170,7 @@ AI 的写入提案在这里单次授权：
 
 ![审查规则](screenshots/13-rules.png)
 
-111 条内置规则可修改、可停用，但不能删除：
+113 条内置规则可修改、可停用，但不能删除：
 
 - 关键词、判定条件、风险等级、法条依据、建议话术都能改
 - 自定义规则可新增 / 编辑 / 删除
@@ -210,7 +210,7 @@ AI 的写入提案在这里单次授权：
 | 存储 | IndexedDB 主库 + 附件独立库 + `localStorage` 降级 |
 | 登录 | WebCrypto PBKDF2，独立账号库，`sessionStorage` 会话 |
 | 文档 | PDF.js + Mammoth 本地解析；Word 导出走 OOXML |
-| 测试 | 66 个 pytest 逻辑 / 构建测试 + 165 项真 Chrome UI 冒烟 |
+| 测试 | 71 个 pytest 逻辑 / 构建测试 + 168 项真 Chrome UI 冒烟 |
 
 更多实现细节见 [README](../README.md)，登录设计见 [PRD-登录页](../PRD-登录页.md)。
 

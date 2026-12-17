@@ -166,7 +166,7 @@ def test_expanded_rule_coverage(rules):
     for r in rules:
         counts[r["contractType"]] = counts.get(r["contractType"], 0) + 1
     assert counts == {
-        "房屋租赁合同": 18,
+        "房屋租赁合同": 20,
         "劳动合同": 20,
         "买卖合同": 15,
         "服务合同": 17,
@@ -176,6 +176,8 @@ def test_expanded_rule_coverage(rules):
     }, counts
     by_id = {r["id"]: r for r in rules}
     for rid in (
+        "r_lease_as_is",
+        "r_lease_priority_purchase",
         "r_lease_filing",
         "r_labor_written_contract",
         "r_sale_title_defect",
